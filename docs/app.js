@@ -34,6 +34,12 @@ function updateAuth(){
 }
 function updateLists(){
  const root=$('#playlist-list');root.replaceChildren();
+ const partialNote=$('#vk-partial-note');
+ if(partialNote){
+  const warning=s.lists.find(g=>g.vkCollectionWarning)?.vkCollectionWarning||'';
+  partialNote.textContent=warning;
+  partialNote.hidden=!warning;
+ }
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
  if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, плейлисты или всё вместе.';root.append(e);updateTransferSummary();return}
@@ -157,7 +163,11 @@ async function loadVK(){
   };
   const previous=new Map(s.lists.map(g=>[String(g.id),g]));
   for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
-  const retained=s.lists.filter(g=>!replaceGroup(g));
+  const fetchedIds=new Set(found.map(g=>String(g.id)));
+  // A partial VK playlist response must not erase playlists previously
+  // downloaded successfully but absent from the current API response.
+  const partial=!!found.vkWarnings?.length;
+  const retained=s.lists.filter(g=>!replaceGroup(g)||(partial&&g.source==='vk'&&g.kind==='playlist'&&!fetchedIds.has(String(g.id))));
   // Loading one VK category makes it the active transfer selection.
   // The other previously downloaded VK category stays available but unselected.
   if(s.source!=='all')for(const g of retained)g.selected=false;
@@ -165,8 +175,8 @@ async function loadVK(){
   persist();updateLists();
   $('#vk-blocked').hidden=true;
   const count=found.reduce((n,g)=>n+g.tracks.length,0),playlists=found.filter(g=>g.kind==='playlist').length;
-  $('#library-hint').textContent='Загружено: '+count+' треков в '+found.length+' списках, плейлистов: '+playlists+'. Выбери нужные списки ниже.';
-  toast('Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
+  $('#library-hint').textContent='Загружено: '+count+' треков в '+found.length+' списках, плейлистов: '+playlists+'. '+(partial?'ВК вернул неполный список плейлистов; смотри предупреждение ниже.':'Выбери нужные списки ниже.');
+  toast(partial?'Загружены доступные плейлисты. ВК сообщил о недостающих списках.':'Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
  }catch(e){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
@@ -250,9 +260,11 @@ async function transfer(preview){
  const selection=selected(),tracks=selection.entries;
  if(!tracks.length){toast('Сначала выбери музыку');return}
  const total=tracks.length;
+ const partialWarning=s.lists.find(g=>g.selected!==false&&g.vkCollectionWarning)?.vkCollectionWarning;
  const confirmation='Перенести '+total+' треков в Яндекс Музыку'+
   (s.dest==='likes'?' («Мне нравится»)':s.dest==='separate'?' (отдельные плейлисты)':' (один плейлист)')+
-  '?'+(selection.duplicates?' Повторов исключено: '+selection.duplicates+'.':'');
+  '?'+(selection.duplicates?' Повторов исключено: '+selection.duplicates+'.':'')+
+  (partialWarning?'\n\nВНИМАНИЕ: '+partialWarning+' Продолжить перенос только полученных треков?':'');
  if(!preview&&!confirm(confirmation))return;
  const list=preview?tracks.slice(0,20):tracks;s.report=[];s.stop=false;setRunning(true);
  try{
