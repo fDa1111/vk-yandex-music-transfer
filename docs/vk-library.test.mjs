@@ -209,6 +209,21 @@ const ignored=await load('playlists',async(method,params)=>{
 assert.equal(ignored.vkCategories.albums,0);
 assert.equal(ignored.vkCategories.playlists,0);
 assert.equal(ignored.vkCategories.unidentified,2);
+assert.equal(partialLoad[0].vkCollectionAudit.apiReported,16);
+assert.equal(partialLoad[0].vkCollectionAudit.received,14);
+assert.equal(bySlot[0].vkCollectionAudit.probe.added,2);
+assert.equal(appReconciled[0].vkCollectionAudit.categoryCounts.albums,6);
+// A partial albums-filter response must NOT misclassify its first item.
+const untrusted=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists'){
+  if(params.filters==='albums')return {response:{count:3,items:params.offset===0?[appObjects[0]]:[]}};
+  return {response:{count:2,items:appObjects.slice(0,2).slice(params.offset,params.offset+params.count)}};
+ }
+ return {response:{count:0,items:[]}};
+},null,undefined,'100');
+assert.equal(untrusted[0].kind,'collection');
+assert.equal(untrusted[0].vkCollectionAudit.filters.albums.reported,3);
+assert.equal(untrusted[0].vkCollectionAudit.filters.albums.received,1);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
