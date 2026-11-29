@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+const source = await readFile(new URL('./vk-direct.js', import.meta.url), 'utf8');
+const requested = [];
+const window = {};
+let nextResponse = {response:{count:1,items:[{artist:'Test',title:'Song'}]}};
+const document = {
+  createElement(name) {
+    assert.equal(name,'script');
+    return {src:'',onerror:null,removed:false,remove(){this.removed=true}};
+  },
+  head:{
+    appendChild(tag) {
+      const url = new URL(tag.src);
+      requested.push({url,tag});
+      queueMicrotask(()=>{
+        const fn = window[url.searchParams.get('callback')];
+        if (fn) fn(nextResponse);
+      });
+    }
+  }
+};
+vm.runInNewContext(source, {window,document,URL,Set,Math,Date,Number,Promise,String,setTimeout,clearTimeout});
+assert.equal(typeof window.MusicBridgeVK.request,'function');
+const token='unit-test-vk-user-token-123';
+const result=await window.MusicBridgeVK.request('audio.get',{offset:0,count:1},token);
+assert.equal(result.response.items[0].title,'Song');
+const one=requested.at(-1);
+assert.equal(one.url.origin,'https://api.vk.com');
+assert.equal(one.url.pathname,'/method/audio.get');
+assert.equal(one.url.searchParams.get('access_token'),token);
+assert.equal(one.url.searchParams.get('callback')?.startsWith('__musicBridgeVK_'),true);
+assert.equal(one.tag.referrerPolicy,'no-referrer');
+assert.equal(one.tag.removed,true);
+assert.equal(window[one.url.searchParams.get('callback')],undefined);
+
+nextResponse={error:{error_code:15,error_msg:'Access denied: no permissions'}};
+await assert.rejects(window.MusicBridgeVK.request('audio.getPlaylists',{count:100},token),/VK API 15: Access denied/);
+await assert.rejects(window.MusicBridgeVK.request('users.get',{},token),/Недоступный метод/);
+await assert.rejects(window.MusicBridgeVK.request('audio.get',{},''),/Сначала войди/);
+console.log('PASS: VK browser transport routes to VK origin, isolates IP, reports access errors and cleans up');
