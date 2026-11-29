@@ -3,7 +3,7 @@ on:
   push:
     paths:
       - 'docs/app.js'
-      - 'worker/index.js'
+      - 'worker/**'
       - 'wrangler.toml'
       - '.github/workflows/api-health.yml'
   workflow_dispatch:
@@ -13,6 +13,12 @@ jobs:
   health:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Регрессионный тест VK API и перенаправлений
+        run: node worker/redirect.test.mjs
       - name: Проверить Cloudflare Worker и CORS с домена сайта
         env:
           API_URL: https://vk-yandex-music-transfer.djoker100500.workers.dev
