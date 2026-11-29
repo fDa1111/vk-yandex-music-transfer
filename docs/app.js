@@ -10,6 +10,7 @@ const s={
  map:read(PREFIX+'-map',{}),
  source:'liked',dest:'likes',running:false,stop:false,authCancel:false,report:[],
  vkToken:sessionStorage.getItem(PREFIX+'-vk-token')||'',
+ vkMusicToken:'', // only in memory; never persist
  yaToken:sessionStorage.getItem(PREFIX+'-ya-token')||'',
  vkName:sessionStorage.getItem(PREFIX+'-vk-name')||'',
  yaName:sessionStorage.getItem(PREFIX+'-ya-name')||'',
@@ -119,7 +120,7 @@ async function pagedVK(method,params){
  const out=[];let total=0;
  for(let offset=0,n=0;n<90&&!s.stop;n++){
   const count=method==='audio.get'?200:100;
-  const data=await window.MusicBridgeVK.request(method,{...params,count,offset},s.vkToken);
+  const data=await window.MusicBridgeVK.request(method,{...params,count,offset},s.vkMusicToken||s.vkToken);
   const res=data.response||{},batch=res.items||[];out.push(...batch);total=Number(res.count)||out.length;
   $('#library-hint').textContent='ВК: '+out.length+' из '+total;
   if(batch.length<count||out.length>=total)break;
@@ -128,7 +129,7 @@ async function pagedVK(method,params){
  return out;
 }
 async function loadVK(){
- if(!s.vkToken){toast('Сначала войди через VK ID');return}
+ if(!s.vkMusicToken&&!s.vkToken){toast('Сначала подключи VK Music или войди через VK ID');return}
  s.stop=false;$('#vk-load').disabled=true;
  try{
   const found=[];
@@ -156,7 +157,7 @@ async function loadVK(){
    $('#vk-export-guide').hidden=!unknown;
    $('#vk-blocked-title').textContent=unknown?'VK API не предоставляет музыкальный метод':ip?'VK ID-токен отклонён музыкальным API':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
    $('#vk-blocked-message').textContent=unknown
-     ?'ВК ответил «Unknown method passed» на запрос аудиозаписей. В этой конфигурации VK ID метод audio.get недоступен. Повторный вход, смена IP или другая версия API не предоставят недостающий доступ. Для переноса коллекции используй однократную выгрузку названий песен из своего браузера на Windows.'
+     ?(s.vkMusicToken?'ВК ответил «Unknown method passed» даже с выбранным токеном VK Music. Этот способ на данном аккаунте пока не дал доступа к audio.get.':'VK ID вернул ошибку 3. Попробуй отдельное подключение VK Music в первом блоке страницы — у него другой OAuth-клиент и запрашивается право audio.')
      :ip?'ВК вернул ошибку IP даже при прямом запросе с устройства. Это может быть ограничением типа токена VK ID. Повторный вход не гарантирует доступ к audio.get.'
      :permission?'ВК не разрешил вызов музыкального метода. Вход через VK ID не предоставляет автоматически право читать аудиозаписи.':'Ошибка VK API: '+message;
    toast(unknown?'VK Audio API недоступен для этого приложения. Открой инструкцию по выгрузке.':'ВК не предоставил доступ. Причина указана ниже.');
@@ -268,6 +269,38 @@ function exportReport(){
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=href;a.download='music-bridge-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
 }
 $('#vk-connect').onclick=connectVK;$('#ya-connect').onclick=connectYA;$('#vk-load').onclick=loadVK;
+$('#vk-legacy-test').onclick=async()=>{
+ const input=$('#vk-legacy-url');
+ const raw=input.value;input.value='';
+ const button=$('#vk-legacy-test'),status=$('#vk-legacy-status');
+ if(!window.MusicBridgeLegacyVK){status.textContent='Модуль VK Music не загрузился. Обнови страницу.';return}
+ button.disabled=true;
+ s.vkMusicToken='';
+ $('#vk-legacy-clear').hidden=true;
+ try{
+  const parsed=window.MusicBridgeLegacyVK.parseRedirect(raw);
+  // The bearer token goes directly to the official VK API, never to our Worker.
+  status.textContent='Проверяю доступ к списку музыки…';
+  const data=await window.MusicBridgeVK.request('audio.get',{count:1,offset:0},parsed.token);
+  const count=Number(data?.response?.count);
+  if(!Number.isFinite(count)||!Array.isArray(data?.response?.items))throw Error('ВК вернул неожиданный формат списка');
+  s.vkMusicToken=parsed.token;
+  status.textContent='Доступ подтверждён: VK API вернул '+count+' песен. Токен будет забыт при закрытии или обновлении страницы.'+(parsed.expiresIn===0?' ВК выдал токен без фиксированного срока действия: после использования можно отозвать его.':'');
+  $('#vk-legacy-clear').hidden=false;
+  $('#vk-blocked').hidden=true;
+  toast('Музыка доступна — нажми «Загрузить песни из ВК»');
+ }catch(e){
+  status.textContent='Проверка VK Music не прошла: '+error(e)+'. Токен не сохранён.';
+  toast('VK Music: '+error(e));
+ }finally{button.disabled=false}
+};
+$('#vk-legacy-clear').onclick=()=>{
+ s.vkMusicToken='';
+ $('#vk-legacy-url').value='';
+ $('#vk-legacy-clear').hidden=true;
+ $('#vk-legacy-status').textContent='Токен забыт в этой вкладке. Это не отзыв доступа в ВК — при необходимости отзови его в настройках подключённых приложений.';
+ toast('Токен VK Music очищен из памяти вкладки');
+};
 function clearVKAuth(){s.vkToken='';s.vkName='';sessionStorage.removeItem(PREFIX+'-vk-token');sessionStorage.removeItem(PREFIX+'-vk-name');updateAuth()}
 $('#vk-disconnect').onclick=clearVKAuth;
 $('#vk-reconnect').onclick=()=>{clearVKAuth();$('#vk-blocked').hidden=true;connectVK()};
