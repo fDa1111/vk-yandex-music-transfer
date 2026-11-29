@@ -15,6 +15,7 @@ def version_document(html: str, revision: str) -> str:
         "vk-legacy.js",
         "vk-library.js",
         "vk-export-import.js",
+        "vk-audit.js",
         "app.js",
     )
     for filename in expected:
@@ -31,7 +32,7 @@ def main() -> None:
         raise ValueError("Missing valid GITHUB_SHA: cannot produce cache-safe build")
     page = Path("docs/index.html")
     page.write_text(version_document(page.read_text("utf-8"), sha[:12]), encoding="utf-8")
-    print(f"Versioned five local scripts with {sha[:12]}")
+    print(f"Versioned six local scripts with {sha[:12]}")
 
 
 if __name__ == "__main__":

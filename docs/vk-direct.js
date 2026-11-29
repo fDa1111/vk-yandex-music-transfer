@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const API = 'https://api.vk.com/method/';
-  const METHODS = new Set(['audio.get', 'audio.getPlaylists', 'audio.getById', 'users.get']);
+  const METHODS = new Set(['audio.get', 'audio.getPlaylists', 'audio.getById', 'audio.getPlaylistById', 'users.get']);
   const VERSION = '5.199';
   let serial = 0;
 
@@ -24,12 +24,20 @@
     if (method === 'audio.getPlaylists' && !/^[1-9]\d{0,14}$/.test(String(params?.owner_id ?? ''))) {
       return Promise.reject(new Error('Для загрузки плейлистов ВК требуется user_id владельца'));
     }
+    if (method === 'audio.getPlaylistById' && (
+      !/^-?\d{1,15}$/.test(String(params?.owner_id ?? '')) ||
+      !/^\d{1,15}$/.test(String(params?.playlist_id ?? '')))) {
+      return Promise.reject(new Error('Для плейлиста ВК требуются owner_id и playlist_id'));
+    }
+    if (params?.access_key && !/^[A-Za-z0-9_-]{1,128}$/.test(String(params.access_key))) {
+      return Promise.reject(new Error('Неправильный access_key плейлиста ВК'));
+    }
     const callback = '__musicBridgeVK_' + Date.now().toString(36)
       + '_' + (++serial).toString(36) + '_' + Math.random().toString(36).slice(2, 10);
     const url = new URL(API + method);
     url.searchParams.set('access_token', accessToken);
     url.searchParams.set('v', VERSION);
-    if (!['users.get','audio.getById'].includes(method)) {
+    if (!['users.get','audio.getById','audio.getPlaylistById'].includes(method)) {
       url.searchParams.set('count', String(count));
       url.searchParams.set('offset', String(offset));
     }
@@ -37,12 +45,13 @@
     if (method === 'audio.getPlaylists' && ['owned','followed','albums'].includes(String(params?.filters))) {
       url.searchParams.set('filters', String(params.filters));
     }
-    for (const field of ['owner_id', 'album_id']) {
+    for (const field of ['owner_id', 'album_id', 'playlist_id']) {
       const value = params?.[field];
       if (value !== undefined && (field === 'owner_id' ? /^-?\d+$/ : /^\d+$/).test(String(value))) {
         url.searchParams.set(field, String(value));
       }
     }
+    if (params?.access_key) url.searchParams.set('access_key', String(params.access_key));
     url.searchParams.set('callback', callback);
     const timeoutMs = Math.min(Math.max(Number(options.timeoutMs) || 25000, 5000), 60000);
 
