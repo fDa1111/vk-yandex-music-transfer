@@ -1,0 +1,50 @@
+name: Публичный разбор входа VKYS (без авторизации)
+on:
+  push:
+    paths: ['.github/workflows/vkys-public-oauth-research.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Посмотреть только общедоступные страницы и JS-адреса
+        run: |
+          python3 - <<'PY'
+          import requests,re,html
+          from urllib.parse import urljoin, urlparse
+          from html.parser import HTMLParser
+          class Parser(HTMLParser):
+            def __init__(self):super().__init__();self.scripts=[]
+            def handle_starttag(self,tag,attrs):
+              if tag=='script':
+                d=dict(attrs)
+                if d.get('src'):self.scripts.append(d['src'])
+          sess=requests.Session();sess.headers['User-Agent']='Mozilla/5.0 (compatible; public-research)'
+          for path in ['/', '/app', '/vk-yandex']:
+            url='https://vkys.app'+path
+            try:
+              resp=sess.get(url,timeout=18,allow_redirects=False)
+              print('PAGE',path,'status',resp.status_code,'type',resp.headers.get('content-type'),'location-host',urlparse(resp.headers.get('location','')).hostname)
+              if resp.status_code!=200:continue
+              p=Parser();p.feed(resp.text)
+              print('SCRIPTS',len(p.scripts),[urlparse(urljoin(url,x)).path for x in p.scripts[:12]])
+              assets=[]
+              for x in p.scripts:
+                target=urljoin(url,x)
+                if urlparse(target).hostname not in ('vkys.app','www.vkys.app'):continue
+                if len(assets)>=5:break
+                assets.append(target)
+              for target in assets:
+                try:
+                  a=sess.get(target,timeout=15)
+                  content=a.text[:2500000]
+                  # Only expose public OAuth endpoint strings and public client IDs; never print access_token, credentials or cookies.
+                  matches=set(re.findall(r'(?:https?:\\/\\/|https?://)[a-zA-Z0-9._/-]{10,120}',content))
+                  providers=[x for x in matches if ('vk.ru' in x or 'vk.com' in x or 'oauth' in x or 'id.vk' in x)]
+                  public_ids=re.findall(r'(?:client_id|app_id|appId|appID|vkAppId)[=:\\x27\\x22\\s]{1,8}([0-9]{7,12})',content)[:8]
+                  print('ASSET',urlparse(target).path,'status',a.status_code,'bytes',len(a.content),'oauth-hosts',sorted({urlparse(x.replace('\\/','/')).hostname for x in providers})[:12],'publicAppIds',public_ids)
+                except Exception as e:print('ASSET_ERROR',type(e).__name__)
+            except Exception as e:print('PAGE_ERROR',path,type(e).__name__,str(e)[:70])
+          PY
