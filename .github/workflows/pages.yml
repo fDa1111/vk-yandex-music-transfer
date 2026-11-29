@@ -29,6 +29,8 @@ jobs:
       - name: Синтаксическая проверка
         run: |
           node --check docs/app.js
+          node --check docs/vk-direct.js
+          node docs/vk-direct.test.mjs
           node --check worker/index.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
