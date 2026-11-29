@@ -40,7 +40,7 @@ const one=plan(got,'one');
 assert.equal(one.entries.length,903);
 assert.equal(calls.filter(x=>x.method==='audio.get'&&!('album_id' in x.params)).length,5);
 assert.equal(calls.filter(x=>x.method==='audio.get'&&x.params.album_id===1).length,2);
-assert.equal(calls.filter(x=>x.method==='audio.getPlaylists').length,1);
+assert.equal(calls.filter(x=>x.method==='audio.getPlaylists').length,4); // default + three category checks
 assert.equal(calls.find(x=>x.method==='audio.getPlaylists')?.params.owner_id,'100');
 assert.equal((await load('playlists',api,null,undefined,'100')).length,2);
 // A cached older app may call load without ownerId; the library must
@@ -174,6 +174,41 @@ assert.equal(filtered.length,4);
 assert.equal(filtered.vkWarnings,undefined);
 assert.ok(filterCalls.some(x=>x.method==='audio.getPlaylists'&&x.params.filters==='followed'));
 assert.deepEqual(Array.from(filtered,x=>x.name),['Owned 1','Owned 2','Followed 1','Followed 2']);
+// User's VK app shows 6 saved albums and 7 playlists, whereas the
+// default audio API reports count=16 and returns 14 objects. Do not invent
+// the category of the extra object or mistake counts for missing playlists.
+const appObjects=Array.from({length:14},(_,i)=>({owner_id:100,id:i+1,title:'Item '+(i+1)}));
+const categorySets={
+ albums:appObjects.slice(0,6),
+ owned:appObjects.slice(6,10),
+ followed:appObjects.slice(10,13)
+};
+const appReconciled=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists'){
+  const items=params.filters?categorySets[params.filters]:appObjects;
+  return {response:{count:params.filters?items.length:16,items:items.slice(params.offset,params.offset+params.count)}};
+ }
+ return {response:{count:1,items:[{artist:'Muse',title:'Test'}]}};
+},null,undefined,'100');
+assert.equal(appReconciled.length,14);
+assert.equal(appReconciled.vkCategories.albums,6);
+assert.equal(appReconciled.vkCategories.playlists,7);
+assert.equal(appReconciled.vkCategories.unidentified,1);
+assert.equal(appReconciled.vkCategories.apiCount,16);
+assert.equal(appReconciled[0].kind,'album');
+assert.equal(appReconciled[6].kind,'playlist');
+assert.equal(appReconciled[13].kind,'collection');
+assert.match(appReconciled.vkWarnings[0],/не обязательно/);
+
+// If the API ignores all filter flags, classify conservatively as
+// "collection", not as albums or user-created playlists.
+const ignored=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists')return {response:{count:2,items:appObjects.slice(0,2)}};
+ return {response:{count:0,items:[]}};
+},null,undefined,'100');
+assert.equal(ignored.vkCategories.albums,0);
+assert.equal(ignored.vkCategories.playlists,0);
+assert.equal(ignored.vkCategories.unidentified,2);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
