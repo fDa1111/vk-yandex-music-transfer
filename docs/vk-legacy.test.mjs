@@ -17,4 +17,14 @@ assert.throws(()=>vk.parseRedirect('https://oauth.vk.com/authorize#access_token=
 assert.throws(()=>vk.parseRedirect(url+'&access_token='+token),/нет подходящего/);
 assert.throws(()=>vk.parseRedirect(url.replace('expires_in=0','expires_in=abc')),/срок действия/);
 assert.throws(()=>vk.parseRedirect(''),/Вставь ссылку/);
+const html=await readFile(new URL('./index.html',import.meta.url),'utf8');
+const app=await readFile(new URL('./app.js',import.meta.url),'utf8');
+for(const id of ['vk-legacy-test','vk-legacy-open','vk-legacy-url','vk-legacy-status','vk-legacy-clear','vk-legacy-clipboard']){
+ assert.ok(html.includes('id="'+id+'"'),'Missing legacy UI: '+id);
+ assert.ok(app.includes("'#"+id+"'")||id==='vk-legacy-open','Missing handler for legacy UI: '+id);
+}
+assert.ok(html.includes('<script defer src="./vk-legacy.js"></script>'));
+assert.ok(app.includes('s.vkMusicToken||s.vkToken'),'Direct VK calls must use verified legacy token');
+assert.doesNotMatch(app,/sessionStorage\.setItem\([^\n]*vkMusicToken|localStorage\.setItem\([^\n]*vkMusicToken/);
+console.log('PASS: legacy VK UI wired to browser-only token validation; no persistent token storage');
 console.log('PASS: legacy VK token input only accepts official redirect and is never persisted');
