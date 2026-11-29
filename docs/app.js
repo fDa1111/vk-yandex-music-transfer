@@ -1,10 +1,10 @@
 /* Music Bridge: browser UI. OAuth tokens stay in sessionStorage, not in GitHub. */
 (()=>{'use strict';
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
-const PREFIX='music-bridge-v2',FLOW=PREFIX+'-vk-flow',DEFAULT_VK_APP_ID='54930018';
+const PREFIX='music-bridge-v2',FLOW=PREFIX+'-vk-flow',DEFAULT_VK_APP_ID='54930018',DEFAULT_API_URL='https://vk-yandex-music-transfer.djoker100500.workers.dev';
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 const s={
- config:read(PREFIX+'-config',{vkAppId:DEFAULT_VK_APP_ID,apiUrl:''}),
+ config:read(PREFIX+'-config',{vkAppId:DEFAULT_VK_APP_ID,apiUrl:DEFAULT_API_URL}),
  lists:read(PREFIX+'-lists',[]),
  cache:read(PREFIX+'-cache',{}),
  map:read(PREFIX+'-map',{}),
@@ -15,8 +15,9 @@ const s={
  yaName:sessionStorage.getItem(PREFIX+'-ya-name')||'',
  yaUid:sessionStorage.getItem(PREFIX+'-ya-uid')||''
 };
-// Older visits can retain a blank App ID in localStorage: migrate without losing Worker URL.
+// Preserve custom settings, but migrate earlier visitors with blank connection fields.
 if(!String(s.config.vkAppId||'').trim())s.config.vkAppId=DEFAULT_VK_APP_ID;
+if(!String(s.config.apiUrl||'').trim())s.config.apiUrl=DEFAULT_API_URL;
 const persist=()=>{localStorage.setItem(PREFIX+'-lists',JSON.stringify(s.lists));localStorage.setItem(PREFIX+'-cache',JSON.stringify(s.cache));localStorage.setItem(PREFIX+'-map',JSON.stringify(s.map))};
 const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
 const error=e=>String(e&&e.message||e||'Неизвестная ошибка').slice(0,350);
