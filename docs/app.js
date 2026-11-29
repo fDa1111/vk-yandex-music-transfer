@@ -58,6 +58,7 @@ function updateLists(){
   :'Загрузи альбомы и плейлисты из ВК, чтобы увидеть результаты запросов к API.';
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
+ $('#unique-count').textContent=window.MusicBridgeLibrary.plan(s.lists,'likes').uniqueCount.toLocaleString('ru');
  const actions=$('#list-actions');
  if(actions)actions.hidden=!s.lists.length;
  if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, альбомы и плейлисты.';root.append(e);updateTransferSummary();return}
@@ -85,7 +86,24 @@ function updateLists(){
    count.textContent=missing
     ?item.tracks.length+' доступных из '+(item.totalCount||item.tracks.length+missing)+' · '+missing+' без метаданных · '+type
     :item.tracks.length+' композиций · '+type;
-   desc.append(strong,count);label.append(check,desc);div.append(label);root.append(div);
+   desc.append(strong,count);label.append(check,desc);div.append(label);
+   if(item.source==='vk'&&item.kind!=='liked'&&item.id!=='vk-liked'){
+    const typeDetails=document.createElement('details');typeDetails.className='vk-kind-edit';
+    const summary=document.createElement('summary');
+    summary.textContent=item.categoryConfidence==='manual'?'Категория уточнена':'Изменить тип';
+    const typeSelect=document.createElement('select');
+    typeSelect.setAttribute('aria-label','Категория подборки «'+item.name+'»');
+    for(const [value,name] of [['playlist','Плейлист'],['album','Альбом'],['collection','Не определён']]){
+     const option=document.createElement('option');option.value=value;option.textContent=name;typeSelect.append(option);
+    }
+    typeSelect.value=item.kind;
+    typeSelect.addEventListener('change',()=>{
+     item.kind=typeSelect.value;item.manualKind=typeSelect.value;
+     item.categoryConfidence='manual';persist();updateLists();
+    });
+    typeDetails.append(summary,typeSelect);div.append(typeDetails);
+   }
+   root.append(div);
  }
  }
  updateTransferSummary();
@@ -200,7 +218,15 @@ async function loadVK(){
     return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind!=='liked'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
   };
   const previous=new Map(s.lists.map(g=>[String(g.id),g]));
-  for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
+  for(const g of found){
+   const old=previous.get(String(g.id));
+   if(old){
+    g.selected=old.selected!==false;
+    if(['playlist','album','collection'].includes(old.manualKind)&&g.kind!=='liked'){
+     g.kind=old.manualKind;g.manualKind=old.manualKind;g.categoryConfidence='manual';
+    }
+   }
+  }
   const fetchedIds=new Set(found.map(g=>String(g.id)));
   // A partial VK playlist response must not erase playlists previously
   // downloaded successfully but absent from the current API response.
