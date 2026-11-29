@@ -45,9 +45,13 @@ function collectionLabel(source){
  return source==='all'?'Аудиозаписи и плейлисты':source==='playlists'?'Плейлисты ВК':'Мои аудиозаписи';
 }
 async function pages(method,params,request,progress,stop=()=>false){
- const all=[];let total=null;
+ const all=[];let total=null,offset=0,emptySkips=0,duplicateCount=0;
+ const isPlaylists=method==='audio.getPlaylists';
+ const seenPlaylists=isPlaylists?new Set():null;
  const size=method==='audio.get'?200:100;
- for(let offset=0;offset<=20000;offset+=size){
+ // VK sometimes returns fewer playlist items than requested, even when count
+ // indicates more. Do not infer end-of-list from a short page.
+ for(let turn=0;turn<300&&offset<=20000;turn++){
   if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
   const data=await request(method,{...params,count:size,offset});
   const response=data?.response;
@@ -55,14 +59,36 @@ async function pages(method,params,request,progress,stop=()=>false){
    throw Error(method+': ВК вернул неожиданный формат данных');
   if(total===null)total=Number(response.count);
   if(Number(response.count)!==total)throw Error(method+': количество изменилось во время загрузки. Повтори импорт.');
-  all.push(...response.items);
+  const batch=response.items;
+  if(!batch.length&&all.length<total){
+   if(isPlaylists){
+    // Some VK playlist slots may be hidden/deleted. Probe two adjacent
+    // offsets, then return the accessible items with an explicit warning.
+    if(emptySkips<2&&offset<total){offset++;emptySkips++;continue}
+    all.vkExpectedCount=total;
+    all.vkMissingCount=Math.max(0,total-all.length);
+    all.vkDuplicateCount=duplicateCount;
+    return all;
+   }
+   throw Error(method+': загружено '+all.length+' из '+total+'. ВК не отдал следующую страницу.');
+  }
+  emptySkips=0;
+  if(isPlaylists){
+   for(const p of batch){
+    const key=String(p?.owner_id??params.owner_id??'')+'_'+String(p?.id??'');
+    if(seenPlaylists.has(key)){duplicateCount++;continue}
+    seenPlaylists.add(key);all.push(p);
+   }
+  }else all.push(...batch);
   progress?.({method,loaded:all.length,total,params});
   if(all.length>=total){
    if(all.length>total)throw Error(method+': API вернул больше записей, чем ожидалось');
+   if(isPlaylists){all.vkExpectedCount=total;all.vkMissingCount=0;all.vkDuplicateCount=duplicateCount}
    return all;
   }
-  if(!response.items.length||response.items.length<size)
-   throw Error(method+': загружено '+all.length+' из '+total+'. ВК не отдал следующую страницу.');
+  // Advance by the items *actually delivered*, not by requested count.
+  // Otherwise a 14-item response with count=16 wrongly aborts the import.
+  offset+=batch.length;
  }
  throw Error(method+': превышен безопасный предел пагинации, импорт не выполнен.');
 }
@@ -84,6 +110,9 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
  }
  if(source==='playlists'||source==='all'){
   const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
+  if(lists.vkMissingCount>0){
+   out.vkWarnings=['ВК сообщил о '+lists.vkExpectedCount+' плейлистах, но API отдал '+lists.length+'. '+lists.vkMissingCount+' плейлист(ов) недоступны через этот запрос. Найденные плейлисты можно загрузить, но это не полная коллекция.'];
+  }
   const ids=new Set();
   for(const [index,p] of lists.entries()){
    const owner=Number(p.owner_id??resolvedOwner),id=Number(p.id);
