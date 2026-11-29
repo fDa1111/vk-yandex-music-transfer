@@ -94,6 +94,34 @@ assert.equal(partialLoad.length,14);
 assert.match(partialLoad.vkWarnings[0],/16.*14/);
 assert.equal(partialLoad[0].vkCollectionWarning,partialLoad.vkWarnings[0]);
 assert.equal(partialLoad[0].tracks.length,1);
+// A deleted/restricted song (#208) lacks artist/title. It must not prevent
+// the other 208 songs or other playlists from being imported.
+const withGap=Array.from({length:209},(_,i)=>i===207?{id:208,owner_id:100}:{
+ id:i+1,owner_id:100,artist:'Muse',title:'Track '+(i+1)
+});
+const unavailable=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists')return {response:{count:1,items:[{owner_id:100,id:7,title:'РАЗРЫВНАЯ'}]}};
+ const all=withGap;
+ return {response:{count:all.length,items:all.slice(params.offset,params.offset+params.count)}};
+},null,undefined,'100');
+assert.equal(unavailable.length,1);
+assert.equal(unavailable[0].name,'РАЗРЫВНАЯ');
+assert.equal(unavailable[0].totalCount,209);
+assert.equal(unavailable[0].tracks.length,208);
+assert.equal(unavailable[0].unavailableCount,1);
+assert.equal(unavailable[0].missingTracks[0].position,208);
+const unavailablePlan=plan(unavailable,'likes');
+assert.equal(unavailablePlan.sourceCount,209);
+assert.equal(unavailablePlan.unavailableCount,1);
+assert.equal(unavailablePlan.entries.length,208);
+const allMissing=await load('playlists',async(method)=>{
+ return method==='audio.getPlaylists'
+  ?{response:{count:1,items:[{owner_id:100,id:8,title:'Недоступные'}]}}
+  :{response:{count:1,items:[null]}};
+},null,undefined,'100');
+assert.equal(allMissing[0].tracks.length,0);
+assert.equal(allMissing[0].unavailableCount,1);
+assert.equal(plan(allMissing,'likes').unavailableCount,1);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
