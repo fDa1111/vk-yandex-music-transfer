@@ -18,7 +18,13 @@
     throw Error('В ссылке нет подходящего VK Music токена vk1.a…');
   const lifetime=fragment.get('expires_in');
   if(lifetime!==null&&!/^\d{1,10}$/.test(lifetime))throw Error('Неправильный срок действия токена');
-  return {token,expiresIn:lifetime===null?null:Number(lifetime)};
+  // Legacy VK OAuth includes user_id in the fragment, alongside the token.
+  // Keep it only in memory; it is required by audio.getPlaylists(owner_id).
+  const userIds=fragment.getAll('user_id');
+  const userId=userIds.length===1?userIds[0]:null;
+  if(userIds.length>1||(userId!==null&&!/^[1-9]\d{0,14}$/.test(userId)))
+    throw Error('Некорректный user_id в ответе ВК');
+  return {token,expiresIn:lifetime===null?null:Number(lifetime),userId};
  }
  root.MusicBridgeLegacyVK=Object.freeze({authorizeUrl:LEGACY_URL,parseRedirect});
 })(typeof window==='undefined'?globalThis:window);
