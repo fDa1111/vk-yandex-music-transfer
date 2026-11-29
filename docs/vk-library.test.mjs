@@ -18,7 +18,7 @@ async function api(method,params){
  if(!a)throw Error('unexpected query '+method+' '+JSON.stringify(params));
  return {response:{count:a.length,items:a.slice(params.offset,params.offset+params.count)}};
 }
-const got=await load('all',api);
+const got=await load('all',api,null,undefined,'100');
 assert.equal(got.length,3);
 assert.equal(got[0].tracks.length,902);
 assert.equal(got[1].tracks.length,205);
@@ -40,13 +40,17 @@ assert.equal(one.entries.length,903);
 assert.equal(calls.filter(x=>x.method==='audio.get'&&!('album_id' in x.params)).length,5);
 assert.equal(calls.filter(x=>x.method==='audio.get'&&x.params.album_id===1).length,2);
 assert.equal(calls.filter(x=>x.method==='audio.getPlaylists').length,1);
-assert.equal((await load('playlists',api)).length,2);
+assert.equal(calls.find(x=>x.method==='audio.getPlaylists')?.params.owner_id,'100');
+assert.equal((await load('playlists',api,null,undefined,'100')).length,2);
+await assert.rejects(load('playlists',api),/user_id/);
+assert.equal((await load('liked',api)).length,1);
 const missing=async(_m,{count,offset})=>({response:{count:205,items:offset===0?base(200):[]}});
 await assert.rejects(pages('audio.get',{},missing),/загружено 200 из 205/);
 const mismatch=async(_m,{offset})=>({response:{count:offset?899:902,items:base(200)}});
 await assert.rejects(pages('audio.get',{},mismatch),/количество изменилось/);
 const badOwner=async m=>({response:m==='audio.getPlaylists'?{count:1,items:[{id:1,title:'No owner'}]}:{count:0,items:[]}});
-await assert.rejects(load('playlists',badOwner),/owner_id/);
+const inherited=await load('playlists',badOwner,null,undefined,'100');
+assert.equal(inherited[0].id,'vk-100-1');
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
