@@ -5,22 +5,38 @@ const normal=v=>String(v??'').normalize('NFKC').toLocaleLowerCase('ru').replace(
 const clean=v=>String(v??'').trim().slice(0,180);
 function track(t){
  if(!t||typeof t!=='object')return null;
- const artist=clean(t.artist||t.performer),title=clean(t.title||t.name);
+ // Some VK responses nest an audio object; prefer its actual metadata.
+ const payload=t.audio&&typeof t.audio==='object'?t.audio:t;
+ const artist=clean(payload.artist||payload.performer||payload.artist_name);
+ const title=clean(payload.title||payload.name);
  if(!artist||!title)return null;
  return {artist,title};
 }
 function group(name,id,items,kind='playlist'){
- const tracks=items.map(track);
- const invalid=tracks.findIndex(x=>!x);
- if(invalid>=0)throw Error('VK '+(name||id)+': отсутствуют метаданные трека №'+(invalid+1)+'. Неполный список не будет сохранён.');
- return {name:clean(name)||'Без названия',id,source:'vk',kind,selected:true,tracks};
+ const tracks=[],missingTracks=[];
+ let unavailableCount=0;
+ for(let i=0;i<items.length;i++){
+  const t=track(items[i]);
+  if(t)tracks.push(t);
+  else{
+   unavailableCount++;
+   // Retain positions for an honest local report, not the API payload,
+   // audio URLs, cookies or authentication details.
+   if(missingTracks.length<100)missingTracks.push({position:i+1});
+  }
+ }
+ return {
+  name:clean(name)||'Без названия',id,source:'vk',kind,selected:true,tracks,
+  totalCount:items.length,unavailableCount,missingTracks
+ };
 }
 function uniqueKey(t){return normal(t.artist)+'\u0000'+normal(t.title);}
 function plan(lists,mode){
  if(!['likes','one','separate'].includes(mode))throw Error('Неизвестное назначение переноса');
- const chosen=lists.filter(g=>g.selected!==false&&g.tracks?.length);
+ const chosen=lists.filter(g=>g.selected!==false&&(g.tracks?.length||g.unavailableCount));
  const seen=new Set(),entries=[],titles=new Map();
  let duplicates=0;
+ const unavailableCount=chosen.reduce((n,g)=>n+(Number(g.unavailableCount)||0),0);
  for(const g of chosen){
   const base=clean(g.name)||'Плейлист без названия';
   let title=base;
@@ -39,7 +55,7 @@ function plan(lists,mode){
    entries.push({artist:t.artist,title:t.title,listName:g.name,sourceId:String(g.id),targetTitle:mode==='separate'?title:null});
   }
  }
- return {entries,sourceCount:chosen.reduce((n,g)=>n+g.tracks.length,0),groups:chosen.length,duplicates,uniqueCount:mode==='separate'?new Set(entries.map(uniqueKey)).size:entries.length};
+ return {entries,sourceCount:chosen.reduce((n,g)=>n+g.tracks.length+(Number(g.unavailableCount)||0),0),groups:chosen.length,duplicates,unavailableCount,uniqueCount:mode==='separate'?new Set(entries.map(uniqueKey)).size:entries.length};
 }
 function collectionLabel(source){
  return source==='all'?'Аудиозаписи и плейлисты':source==='playlists'?'Плейлисты ВК':'Мои аудиозаписи';
