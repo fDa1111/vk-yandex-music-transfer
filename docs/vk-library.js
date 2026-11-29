@@ -51,7 +51,7 @@ async function pages(method,params,request,progress,stop=()=>false){
   if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
   const data=await request(method,{...params,count:size,offset});
   const response=data?.response;
-  if(!response||!Array.isArray(response.items)||!Number.isSafeInteger(Number(response.count))||Number(response.count)<0)
+  if(!response||!Array.isArray(response.items)||response.count===undefined||response.count===null||!Number.isSafeInteger(Number(response.count))||Number(response.count)<0)
    throw Error(method+': ВК вернул неожиданный формат данных');
   if(total===null)total=Number(response.count);
   if(Number(response.count)!==total)throw Error(method+': количество изменилось во время загрузки. Повтори импорт.');
