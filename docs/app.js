@@ -58,7 +58,7 @@ function updateLists(){
    const desc=document.createElement('span');const strong=document.createElement('strong');strong.textContent=item.name;
    const count=document.createElement('small');
    const missing=Number(item.unavailableCount)||0;
-   const type=item.source==='vk'?(item.kind==='liked'||item.id==='vk-liked'?'Моя музыка ВК':'Плейлист ВК'):'Файл';
+   const type=item.source==='vk'?(item.kind==='liked'||item.id==='vk-liked'?'Мои аудиозаписи':item.kind==='album'?'Альбом ВК':item.kind==='playlist'?'Плейлист ВК':'Подборка ВК · тип не определён'):'Файл';
    count.textContent=missing
     ?item.tracks.length+' доступных из '+(item.totalCount||item.tracks.length+missing)+' · '+missing+' без метаданных · '+type
     :item.tracks.length+' композиций · '+type;
@@ -173,7 +173,7 @@ async function loadVK(){
   const found=await window.MusicBridgeLibrary.load(s.source,request,update,()=>s.stop,ownerId);
   const replaceGroup=g=>{
     if(g.source!=='vk')return false;
-    return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind==='playlist'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
+    return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind!=='liked'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
   };
   const previous=new Map(s.lists.map(g=>[String(g.id),g]));
   for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
@@ -181,18 +181,21 @@ async function loadVK(){
   // A partial VK playlist response must not erase playlists previously
   // downloaded successfully but absent from the current API response.
   const partial=!!found.vkWarnings?.length;
-  const retained=s.lists.filter(g=>!replaceGroup(g)||(partial&&g.source==='vk'&&g.kind==='playlist'&&!fetchedIds.has(String(g.id))));
+  const retained=s.lists.filter(g=>!replaceGroup(g)||(partial&&g.source==='vk'&&g.kind!=='liked'&&!fetchedIds.has(String(g.id))));
   // Loading one VK category makes it the active transfer selection.
   // The other previously downloaded VK category stays available but unselected.
   if(s.source!=='all')for(const g of retained)g.selected=false;
   s.lists=[...retained,...found];
   persist();updateLists();
   $('#vk-blocked').hidden=true;
-  const count=found.reduce((n,g)=>n+g.tracks.length,0),playlists=found.filter(g=>g.kind==='playlist').length;
+  const count=found.reduce((n,g)=>n+g.tracks.length,0),categories=found.vkCategories||null;
+  const playlists=categories?.playlists??found.filter(g=>g.kind==='playlist').length;
+  const albums=categories?.albums??found.filter(g=>g.kind==='album').length;
+  const uncertain=categories?.unidentified??found.filter(g=>g.kind==='collection').length;
   const missing=found.reduce((n,g)=>n+(Number(g.unavailableCount)||0),0);
   const isIncomplete=partial||missing>0;
-  $('#library-hint').textContent='Загружено: '+count+' доступных треков в '+found.length+' списках, плейлистов: '+playlists+'. '+(missing?'Без метаданных: '+missing+'. ':'')+(isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
-  toast(isIncomplete?'Полученные песни сохранены; смотри предупреждение о недоступных записях.':'Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
+  $('#library-hint').textContent='Загружено: '+count+' доступных треков в '+found.length+' списках. Альбомов: '+albums+', плейлистов: '+playlists+', без подтверждённого типа: '+uncertain+'. '+(missing?'Без метаданных: '+missing+'. ':'')+(isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
+  toast(isIncomplete?'Полученные песни сохранены; смотри предупреждения о неполных данных.':'Из ВК загружено '+count+' треков. Подборок: '+(found.length-(s.source==='all'?1:0)));
  }catch(e){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
