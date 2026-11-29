@@ -115,10 +115,11 @@ async function connectYA(){
 function item(artist,title){return {artist:clean(artist),title:clean(title)}}
 function group(name,id,tracks,source){return {name:clean(name)||'Без названия',id,source,selected:true,tracks:tracks.filter(t=>t.artist&&t.title)}}
 async function pagedVK(method,params){
+ if(!window.MusicBridgeVK)throw Error('Модуль прямых запросов ВК не загрузился. Обнови страницу.');
  const out=[];let total=0;
  for(let offset=0,n=0;n<90&&!s.stop;n++){
   const count=method==='audio.get'?200:100;
-  const data=await api('/vk/method',{method,params:{...params,count,offset}},s.vkToken);
+  const data=await window.MusicBridgeVK.request(method,{...params,count,offset},s.vkToken);
   const res=data.response||{},batch=res.items||[];out.push(...batch);total=Number(res.count)||out.length;
   $('#library-hint').textContent='ВК: '+out.length+' из '+total;
   if(batch.length<count||out.length>=total)break;
@@ -145,7 +146,7 @@ async function loadVK(){
    if(index>=0)s.lists[index]=g;else s.lists.push(g);
   }
   persist();updateLists();toast('Музыка ВК загружена');
- }catch(e){$('#library-hint').textContent='Ограничение VK Audio: '+error(e);toast('ВК: '+error(e))}
+ }catch(e){$('#library-hint').textContent='Ответ VK Audio API: '+error(e);toast('ВК: '+error(e))}
  finally{$('#vk-load').disabled=false}
 }
 function parseCSVrow(text,delimiter){
