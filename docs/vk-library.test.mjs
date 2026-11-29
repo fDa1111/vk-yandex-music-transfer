@@ -13,6 +13,7 @@ songs['1']=base(205);
 songs['2']=[{artist:'Muse',title:'Track 2'},{artist:'Linkin Park',title:'Numb'}];
 async function api(method,params){
  calls.push({method,params});
+ if(method==='users.get')return {response:[{id:100}]};
  const a=method==='audio.getPlaylists'?[{owner_id:100,id:1,title:'Rock'},{owner_id:100,id:2,title:'Rock'}]:
  !('album_id' in params)?songs.liked:songs[String(params.album_id)];
  if(!a)throw Error('unexpected query '+method+' '+JSON.stringify(params));
@@ -42,8 +43,17 @@ assert.equal(calls.filter(x=>x.method==='audio.get'&&x.params.album_id===1).leng
 assert.equal(calls.filter(x=>x.method==='audio.getPlaylists').length,1);
 assert.equal(calls.find(x=>x.method==='audio.getPlaylists')?.params.owner_id,'100');
 assert.equal((await load('playlists',api,null,undefined,'100')).length,2);
-await assert.rejects(load('playlists',api),/user_id/);
+// A cached older app may call load without ownerId; the library must
+// resolve users.get itself and still send owner_id to the audio API.
+assert.equal((await load('playlists',api)).length,2);
+const identity=calls.findLast(x=>x.method==='users.get');
+assert.ok(identity,'fallback must query users.get');
+assert.equal(calls.filter(x=>x.method==='audio.getPlaylists').at(-1).params.owner_id,'100');
 assert.equal((await load('liked',api)).length,1);
+await assert.rejects(load('playlists',async(method)=>{
+ if(method==='users.get')return {response:[]};
+ throw Error('Unexpected request');
+}),/не вернул ID аккаунта/);
 const missing=async(_m,{count,offset})=>({response:{count:205,items:offset===0?base(200):[]}});
 await assert.rejects(pages('audio.get',{},missing),/загружено 200 из 205/);
 const mismatch=async(_m,{offset})=>({response:{count:offset?899:902,items:base(200)}});
