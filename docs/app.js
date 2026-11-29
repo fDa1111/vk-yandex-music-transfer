@@ -11,6 +11,7 @@ const s={
  source:'liked',dest:'likes',running:false,stop:false,authCancel:false,report:[],
  vkToken:sessionStorage.getItem(PREFIX+'-vk-token')||'',
  vkMusicToken:'', // only in memory; never persist
+ vkMusicUserId:'', // user's VK ID from OAuth redirect; memory only
  yaToken:sessionStorage.getItem(PREFIX+'-ya-token')||'',
  vkName:sessionStorage.getItem(PREFIX+'-vk-name')||'',
  yaName:sessionStorage.getItem(PREFIX+'-ya-name')||'',
@@ -139,8 +140,17 @@ async function loadVK(){
       ?'Плейлисты: '+index+'/'+playlists+' · '+name+' ('+loaded+' треков)'
       :'VK '+method+': '+loaded+' из '+total;
   };
+  // VK Audio getPlaylists requires owner_id (unlike audio.get).
+  // Legacy OAuth supplies user_id; if missing, resolve it read-only via users.get.
+  let ownerId=s.vkMusicUserId;
+  if(s.source!=='liked'&&!ownerId){
+   const identity=await window.MusicBridgeVK.request('users.get',{},s.vkMusicToken||s.vkToken);
+   ownerId=String(identity?.response?.[0]?.id||'');
+   if(!/^[1-9]\d{0,14}$/.test(ownerId))throw Error('ВК не вернул user_id для загрузки плейлистов');
+   if(s.vkMusicToken)s.vkMusicUserId=ownerId;
+  }
   // Stage everything first; do not overwrite the user's previous lists after a partial download.
-  const found=await window.MusicBridgeLibrary.load(s.source,request,update,()=>s.stop);
+  const found=await window.MusicBridgeLibrary.load(s.source,request,update,()=>s.stop,ownerId);
   const replaceGroup=g=>{
     if(g.source!=='vk')return false;
     return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind==='playlist'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
@@ -294,6 +304,7 @@ $('#vk-legacy-test').onclick=async()=>{
  if(!window.MusicBridgeLegacyVK){status.textContent='Модуль VK Music не загрузился. Обнови страницу.';return}
  button.disabled=true;
  s.vkMusicToken='';
+ s.vkMusicUserId='';
  $('#vk-legacy-clear').hidden=true;
  try{
   const parsed=window.MusicBridgeLegacyVK.parseRedirect(raw);
@@ -303,6 +314,7 @@ $('#vk-legacy-test').onclick=async()=>{
   const count=Number(data?.response?.count);
   if(!Number.isFinite(count)||!Array.isArray(data?.response?.items))throw Error('ВК вернул неожиданный формат списка');
   s.vkMusicToken=parsed.token;
+  s.vkMusicUserId=parsed.userId||'';
   status.textContent='Доступ подтверждён: VK API вернул '+count+' песен. Токен будет забыт при закрытии или обновлении страницы.'+(parsed.expiresIn===0?' ВК выдал токен без фиксированного срока действия: после использования можно отозвать его.':'');
   $('#vk-legacy-clear').hidden=false;
   updateAuth();$('#vk-blocked').hidden=true;
@@ -314,6 +326,7 @@ $('#vk-legacy-test').onclick=async()=>{
 };
 $('#vk-legacy-clear').onclick=()=>{
  s.vkMusicToken='';
+ s.vkMusicUserId='';
  $('#vk-legacy-url').value='';
  $('#vk-legacy-clear').hidden=true;
  $('#vk-legacy-status').textContent='Токен забыт в этой вкладке. Это не отзыв доступа в ВК — при необходимости отзови его в настройках подключённых приложений.';
