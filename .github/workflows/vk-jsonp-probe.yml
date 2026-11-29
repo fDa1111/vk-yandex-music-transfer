@@ -1,0 +1,28 @@
+name: Проверка браузерного VK JSONP (без токенов)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/vk-jsonp-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверка публичного VK API callback
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, urllib.error
+          for domain in ['api.vk.com','api.vk.ru']:
+              for method, params in [('users.get', {'user_ids':'1'}),('audio.get', {'count':'1'})]:
+                  params.update({'v':'5.199','callback':'vkCallbackTest'})
+                  url='https://'+domain+'/method/'+method+'?'+urllib.parse.urlencode(params)
+                  req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'})
+                  try:
+                      with urllib.request.urlopen(req, timeout=15) as r:
+                          b=r.read(1200).decode('utf-8','replace')
+                          print(domain,method,'status',r.status,'content-type',r.headers.get('Content-Type'),'body',repr(b[:650]))
+                  except Exception as e:
+                      print(domain,method,'error',str(e)[:300])
+          PY
