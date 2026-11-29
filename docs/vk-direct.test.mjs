@@ -61,5 +61,21 @@ assert.equal(requested.at(-1).url.pathname,'/method/audio.getById');
 assert.equal(requested.at(-1).url.searchParams.get('audios'),'100_208');
 assert.equal(requested.at(-1).url.searchParams.has('count'),false);
 await assert.rejects(window.MusicBridgeVK.request('audio.getById',{audios:'invalid'},token),/Неправильный список ID/);
+nextResponse={response:{id:33,owner_id:-22,title:'VK album'}};
+const metadata=await window.MusicBridgeVK.request('audio.getPlaylistById',
+ {owner_id:-22,playlist_id:33,access_key:'abc123'},token);
+assert.equal(metadata.response.title,'VK album');
+assert.equal(requested.at(-1).url.searchParams.get('playlist_id'),'33');
+assert.equal(requested.at(-1).url.searchParams.get('access_key'),'abc123');
+assert.equal(requested.at(-1).url.searchParams.has('count'),false);
+nextResponse={response:{count:1,items:[{artist:'Muse',title:'Test song'}]}};
+await window.MusicBridgeVK.request('audio.get',
+ {owner_id:-22,album_id:33,access_key:'abc123',count:100,offset:0},token);
+assert.equal(requested.at(-1).url.searchParams.get('album_id'),'33');
+assert.equal(requested.at(-1).url.searchParams.get('access_key'),'abc123');
+await assert.rejects(window.MusicBridgeVK.request('audio.getPlaylistById',
+ {owner_id:-22},token),/owner_id и playlist_id/);
+await assert.rejects(window.MusicBridgeVK.request('audio.get',
+ {access_key:'<invalid>'},token),/Неправильный access_key/);
 await assert.rejects(window.MusicBridgeVK.request('audio.get',{},''),/Сначала войди/);
 console.log('PASS: VK browser transport routes to VK origin, isolates IP, reports access errors and cleans up');
