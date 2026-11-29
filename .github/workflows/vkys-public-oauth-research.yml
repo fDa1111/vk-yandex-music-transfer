@@ -22,7 +22,7 @@ jobs:
                 d=dict(attrs)
                 if d.get('src'):self.scripts.append(d['src'])
           sess=requests.Session();sess.headers['User-Agent']='Mozilla/5.0 (compatible; public-research)'
-          for path in ['/', '/app', '/vk-yandex']:
+          for path in ['/', '/app', '/app/', '/vk-yandex']:
             url='https://vkys.app'+path
             try:
               resp=sess.get(url,timeout=18,allow_redirects=False)
