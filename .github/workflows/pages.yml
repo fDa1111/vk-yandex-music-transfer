@@ -31,6 +31,8 @@ jobs:
           node --check docs/app.js
           node --check docs/vk-direct.js
           node docs/vk-direct.test.mjs
+          node --check docs/vk-legacy.js
+          node docs/vk-legacy.test.mjs
           node --check docs/vk-export-import.js
           node docs/vk-export-import.test.mjs
           node --check docs/oauth-inspector.js
