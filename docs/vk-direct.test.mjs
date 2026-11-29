@@ -38,6 +38,16 @@ assert.equal(window[one.url.searchParams.get('callback')],undefined);
 
 nextResponse={error:{error_code:15,error_msg:'Access denied: no permissions'}};
 await assert.rejects(window.MusicBridgeVK.request('audio.getPlaylists',{count:100},token),/VK API 15: Access denied/);
-await assert.rejects(window.MusicBridgeVK.request('users.get',{},token),/Недоступный метод/);
+await assert.rejects(window.MusicBridgeVK.request('audio.getPlaylists',{},token),/требуется user_id/);
+nextResponse={response:[{id:12345,first_name:'Example'}]};
+const users=await window.MusicBridgeVK.request('users.get',{},token);
+assert.equal(users.response[0].id,12345);
+const lookup=requested.at(-1).url;
+assert.equal(lookup.pathname,'/method/users.get');
+assert.equal(lookup.searchParams.has('owner_id'),false);
+assert.equal(lookup.searchParams.has('count'),false);
+nextResponse={response:{count:0,items:[]}};
+await window.MusicBridgeVK.request('audio.getPlaylists',{owner_id:'12345',count:100},token);
+assert.equal(requested.at(-1).url.searchParams.get('owner_id'),'12345');
 await assert.rejects(window.MusicBridgeVK.request('audio.get',{},''),/Сначала войди/);
 console.log('PASS: VK browser transport routes to VK origin, isolates IP, reports access errors and cleans up');
