@@ -122,6 +122,41 @@ const allMissing=await load('playlists',async(method)=>{
 assert.equal(allMissing[0].tracks.length,0);
 assert.equal(allMissing[0].unavailableCount,1);
 assert.equal(plan(allMissing,'likes').unavailableCount,1);
+// If VK returns raw IDs for an audio row without artist/title, getById
+// may recover it without altering the original playlist.
+const healedCalls=[];
+const healed=await load('playlists',async(method,params)=>{
+ healedCalls.push({method,params});
+ if(method==='audio.getPlaylists')return {response:{count:1,items:[{owner_id:100,id:9,title:'Восстановленная'}]}};
+ if(method==='audio.getById')return {response:[{owner_id:100,id:208,artist:'Muse',title:'Recovered 208'}]};
+ const arr=[{owner_id:100,id:207,artist:'Muse',title:'Before'},
+            {owner_id:100,id:208},
+            {owner_id:100,id:209,artist:'Muse',title:'After'}];
+ return {response:{count:arr.length,items:arr.slice(params.offset,params.offset+params.count)}};
+},null,undefined,'100');
+assert.equal(healed[0].unavailableCount,0);
+assert.equal(healed[0].tracks.length,3);
+assert.equal(healed[0].tracks[1].title,'Recovered 208');
+assert.ok(healedCalls.some(x=>x.method==='audio.getById'&&x.params.audios==='100_208'));
+
+// VK may report four playlists but default pagination exposes only two.
+// Read-only followed filter can discover the others.
+const filterCalls=[];
+const filtered=await load('playlists',async(method,params)=>{
+ filterCalls.push({method,params});
+ if(method==='audio.getPlaylists'){
+  const first=[{owner_id:100,id:1,title:'Owned 1'},{owner_id:100,id:2,title:'Owned 2'}];
+  const others=[{owner_id:100,id:3,title:'Followed 1'},{owner_id:100,id:4,title:'Followed 2'}];
+  const arr=params.filters==='followed'?others:first;
+  const count=params.filters?arr.length:4;
+  return {response:{count,items:arr.slice(params.offset,params.offset+params.count)}};
+ }
+ return {response:{count:1,items:[{artist:'Muse',title:'A song'}]}};
+},null,undefined,'100');
+assert.equal(filtered.length,4);
+assert.equal(filtered.vkWarnings,undefined);
+assert.ok(filterCalls.some(x=>x.method==='audio.getPlaylists'&&x.params.filters==='followed'));
+assert.deepEqual(filtered.map(x=>x.name),['Owned 1','Owned 2','Followed 1','Followed 2']);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
