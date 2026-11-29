@@ -29,6 +29,12 @@ jobs:
           print('final_host=',urlsplit(r.url).hostname)
           print('final_path=',urlsplit(r.url).path)
           print('redirect_count=',len(r.history))
+          try:
+            payload=r.json()
+            print('safe_error=',str(payload.get('error',''))[:80])
+            print('safe_description=',str(payload.get('error_description',''))[:180])
+          except ValueError:
+            print('safe_error=non-json response')
           print('title_marker=',r.text.split('<title',1)[1][:120].split('</title>')[0] if '<title' in r.text else '-')
           for term in ('Выбранный способ авторизации не доступен','Способ авторизации недоступен','Приложение не найдено','Неизвестное приложение','access denied','error_description','OAuth 2.0'):
             print('text_marker',term,term.casefold() in r.text.casefold())
