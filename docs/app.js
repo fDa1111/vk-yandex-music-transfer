@@ -147,7 +147,7 @@ async function loadVK(){
   }
   persist();updateLists();$('#vk-blocked').hidden=true;$('#library-hint').textContent='Загружено из ВК';toast('Музыка ВК загружена');
  }catch(e){
-   const message=error(e),ip=/another ip address|subcode\\s*1130/i.test(message),permission=/VK API (?:15|27|28|1051)|permission|access denied/i.test(message);
+   const message=error(e),ip=/another ip address/i.test(message),permission=/VK API (?:15|27|28|1051)|permission|access denied/i.test(message);
    $('#library-hint').textContent='Ответ VK API: '+message;
    $('#vk-blocked').hidden=false;
    $('#vk-blocked-title').textContent=ip?'ВК отклонил токен: другой IP-адрес':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
