@@ -225,9 +225,15 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    }
   }
   const initialKeys=new Set(lists.map(makeKey));
-  const effective=Object.values(filterSets).some(ids=>
-    ids.size>0&&ids.size<initialKeys.size);
-  const classifier=effective?filterSets:{};
+  // Only complete, genuinely narrower filter results can classify groups.
+  // VK sometimes ignores filters or returns partial filtered pages.
+  const classifier={};
+  for(const [filter,ids] of Object.entries(filterSets)){
+   const counts=filterCounts[filter];
+   if(ids.size>0&&ids.size<initialKeys.size&&counts.received===counts.reported)
+    classifier[filter]=ids;
+  }
+  const effective=Object.keys(classifier).length>0;
   const probe=lists.length<expected
    ?await recoverPlaylistSlots(lists,expected,resolvedOwner,request,progress,stop)
    :{requested:0,added:0,rejected:0};
@@ -249,13 +255,26 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    await repairMissingTracks(songs,request,stop);
    const category=playlistCategory(p,makeKey(p),classifier);
    const entry=group(p.title||'Подборка '+(index+1),key,songs,category);
-   entry.categoryConfidence=category==='collection'?'unknown':'filtered';
+   const declared=String(p.type||'').toLowerCase();
+   entry.categoryConfidence=category==='collection'?'unknown':
+    (p.is_album===true||['album','music_album','playlist','user_playlist'].includes(declared))?'declared':'filtered';
    out.push(entry);
    progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Подборка',loaded:songs.length});
   }
-  if(out.vkWarnings?.length){
-   const first=out.find(x=>x.kind!=='liked');
-   if(first)first.vkCollectionWarning=out.vkWarnings[0]; // persists without secrets
+  const first=out.find(x=>x.kind!=='liked');
+  if(first){
+   if(out.vkWarnings?.length)first.vkCollectionWarning=out.vkWarnings[0];
+   // Array metadata is not serialized by JSON.stringify: persist here.
+   // No VK user ID, playlist ID, access token or audio URL.
+   first.vkCollectionAudit={
+    apiReported:expected,received:lists.length,initialReceived:originalCount,
+    filters:filterCounts,probe,incomplete:lists.length<expected,
+    categoryCounts:{
+     albums:out.filter(x=>x.kind==='album').length,
+     playlists:out.filter(x=>x.kind==='playlist').length,
+     unidentified:out.filter(x=>x.kind==='collection').length
+    }
+   };
   }
   out.vkCategories={
    albums:out.filter(x=>x.kind==='album').length,
