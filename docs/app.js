@@ -25,7 +25,7 @@ const norm=v=>String(v||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/�
 const clean=v=>String(v||'').trim().slice(0,180);
 function toast(text){let el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),6200)}
 function updateAuth(){
- $('#vk-status').textContent=s.vkToken?'Подключён'+(s.vkName?' · '+s.vkName:''):'Не подключён';
+ $('#vk-status').textContent=s.vkToken?'VK ID: вход выполнен'+(s.vkName?' · '+s.vkName:'')+' · доступ к музыке не подтверждён':'Не подключён';
  $('#ya-status').textContent=s.yaToken?'Подключена'+(s.yaName?' · '+s.yaName:''):'Не подключена';
  for(const p of ['vk','ya']){$('#'+p+'-connect').hidden=!!s[p+'Token'];$('#'+p+'-disconnect').hidden=!s[p+'Token']}
  const vkSetupHint=$('#vk-setup-hint');if(vkSetupHint)vkSetupHint.hidden=Number.isSafeInteger(Number(s.config.vkAppId))&&Number(s.config.vkAppId)>0;
@@ -84,7 +84,7 @@ async function vkCallback(){
    s.vkToken=auth.access_token;sessionStorage.setItem(PREFIX+'-vk-token',auth.access_token);
    const u=await SDK.Auth.userInfo(auth.access_token).catch(()=>null);
    s.vkName=clean([u?.user?.first_name,u?.user?.last_name].filter(Boolean).join(' '));
-   sessionStorage.setItem(PREFIX+'-vk-name',s.vkName);updateAuth();toast('VK ID подключён. Теперь проверь доступ к музыке.');
+   sessionStorage.setItem(PREFIX+'-vk-name',s.vkName);updateAuth();toast('VK ID: вход выполнен. Доступ к аудиозаписям ещё не подтверждён.');
  }catch(e){toast('VK ID: '+error(e))}
 }
 async function connectYA(){
@@ -150,9 +150,9 @@ async function loadVK(){
    const message=error(e),ip=/another ip address/i.test(message),permission=/VK API (?:15|27|28|1051)|permission|access denied/i.test(message);
    $('#library-hint').textContent='Ответ VK API: '+message;
    $('#vk-blocked').hidden=false;
-   $('#vk-blocked-title').textContent=ip?'ВК отклонил токен: другой IP-адрес':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
+   $('#vk-blocked-title').textContent=ip?'VK ID-токен отклонён музыкальным API':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
    $('#vk-blocked-message').textContent=ip
-     ?'Ошибка повторилась при прямом запросе с устройства. Токен VK ID привязан к другому IP. Если используешь VPN или iCloud Private Relay, можно один раз отключить их и заново войти через стабильную сеть. Это не гарантирует права на audio.get.'
+     ?'ВК вернул ошибку IP даже при прямом запросе с устройства. Это может быть ограничением самого типа токена VK ID. Повторный вход или отключение VPN не гарантирует исправления. Для чтения audio.get требуется отдельно доступный пользовательский токен с правом audio.'
      :permission?'ВК не разрешил вызов музыкального метода. Обычный VK ID вход не даёт таких прав. Можно импортировать готовый список песен, без передачи пароля.':'Ошибка VK API: '+message;
    toast('ВК не предоставил доступ. Причина указана ниже.');
  }
