@@ -248,6 +248,31 @@ assert.equal(importedShared.importedFromLink,true);
 assert.equal(importedShared.tracks.length,1);
 assert.ok(!JSON.stringify(importedShared).includes('a1b2c3'));
 assert.equal(sharedCalls[1].params.access_key,'a1b2c3');
+// A track with no metadata in a playlist can be recovered from the liked
+// collection if both reference exactly the same owner_id + audio id.
+const cross=await load('all',async(method,params)=>{
+ if(method==='audio.getPlaylists')return {response:{count:1,items:[{owner_id:100,id:21,title:'Lost metadata'}]}};
+ if(method==='audio.getById')throw Error('access denied');
+ if(method==='audio.get'&&!('album_id' in params))
+  return {response:{count:1,items:[{owner_id:404,id:208,artist:'Artist',title:'Restored'}]}};
+ return {response:{count:1,items:[{owner_id:404,id:208}]}};
+},null,undefined,'100');
+assert.equal(cross.length,2);
+assert.equal(cross[1].tracks.length,1);
+assert.equal(cross[1].tracks[0].title,'Restored');
+assert.equal(cross[1].unavailableCount,0);
+assert.equal(cross[1].recoveredFromCollection,1);
+assert.equal(cross.vkRestoredFromOtherLists,1);
+assert.ok(!JSON.stringify(cross).includes('owner_id'));
+const cannotRecover=await load('all',async(method,params)=>{
+ if(method==='audio.getPlaylists')return {response:{count:1,items:[{owner_id:100,id:22,title:'Unknown'}]}};
+ if(method==='audio.getById')throw Error('access denied');
+ if(method==='audio.get'&&!('album_id' in params))
+  return {response:{count:1,items:[{owner_id:404,id:208,artist:'Artist',title:'Known'}]}};
+ return {response:{count:1,items:[{owner_id:404,id:209}]}};
+},null,undefined,'100');
+assert.equal(cannotRecover[1].unavailableCount,1);
+assert.equal(cannotRecover.vkRestoredFromOtherLists,0);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
