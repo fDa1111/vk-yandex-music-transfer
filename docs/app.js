@@ -205,7 +205,10 @@ async function loadVK(){
   // A partial VK playlist response must not erase playlists previously
   // downloaded successfully but absent from the current API response.
   const partial=!!found.vkWarnings?.length;
-  const retained=s.lists.filter(g=>!replaceGroup(g)||(partial&&g.source==='vk'&&g.kind!=='liked'&&!fetchedIds.has(String(g.id))));
+  const retained=s.lists.filter(g=>
+   (g.importedFromLink&&!fetchedIds.has(String(g.id)))||
+   !replaceGroup(g)||
+   (partial&&g.source==='vk'&&g.kind!=='liked'&&!fetchedIds.has(String(g.id))));
   // Loading one VK category makes it the active transfer selection.
   // The other previously downloaded VK category stays available but unselected.
   if(s.source!=='all')for(const g of retained)g.selected=false;
@@ -355,6 +358,36 @@ function exportReport(){
  const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=href;a.download='music-bridge-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
 }
+// Recover a single saved playlist or artist album when bulk listing skips it.
+$('#vk-shared-add').onclick=async()=>{
+ if(!s.vkMusicToken&&!s.vkToken){toast('Сначала подключи VK Music');return}
+ if(!window.MusicBridgeLibrary?.loadShared){toast('Модуль чтения ссылок ВК не найден. Обнови страницу.');return}
+ const url=$('#vk-shared-url').value.trim(),title=$('#vk-shared-title').value.trim();
+ const status=$('#vk-shared-status'),button=$('#vk-shared-add');
+ let ref;
+ try{ref=window.MusicBridgeLibrary.parseSharedUrl(url)}catch(e){status.textContent=error(e);return}
+ const id='vk-'+ref.ownerId+'-'+ref.playlistId;
+ if(s.lists.some(g=>String(g.id)===id)){
+  status.textContent='Эта подборка уже загружена. Её можно отметить в списке выше.';
+  return;
+ }
+ button.disabled=true;status.textContent='Получаю данные из ВК по ссылке…';
+ try{
+  const request=(method,params)=>window.MusicBridgeVK.request(method,params,s.vkMusicToken||s.vkToken);
+  const found=await window.MusicBridgeLibrary.loadShared(url,title,request,
+   ({loaded,total})=>{status.textContent='Загружено '+loaded+' из '+total+' композиций';});
+  // The share URL and access_key never enter localStorage, only the
+  // normalized safe group of title and track metadata.
+  s.lists.push(found);persist();updateLists();
+  const missing=Number(found.unavailableCount)||0;
+  status.textContent='Добавлена подборка «'+found.name+'»: '+found.tracks.length+
+   ' доступных композиций'+(missing?', без метаданных: '+missing:'')+'.';
+  $('#vk-shared-url').value='';$('#vk-shared-title').value='';
+  toast('Подборка добавлена из ссылки ВК');
+ }catch(e){
+  status.textContent='Импорт не выполнен: '+error(e)+'. Существующие списки сохранены.';
+ }finally{button.disabled=false}
+};
 // Manual cross-check uses names from the VK app; no network calls.
 $('#vk-audit-run').onclick=()=>{
  if(!window.MusicBridgeAudit){toast('Модуль сверки не найден. Обнови страницу.');return}
