@@ -269,6 +269,15 @@ function exportReport(){
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=href;a.download='music-bridge-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
 }
 $('#vk-connect').onclick=connectVK;$('#ya-connect').onclick=connectYA;$('#vk-load').onclick=loadVK;
+$('#vk-legacy-clipboard').onclick=async()=>{
+ try{
+  if(!navigator.clipboard?.readText)throw Error('Safari не разрешает читать буфер обмена. Вставь ссылку в поле вручную.');
+  const raw=await navigator.clipboard.readText();
+  if(!raw.trim())throw Error('Буфер обмена пуст. Сначала скопируй ссылку из официальной страницы ВК.');
+  $('#vk-legacy-url').value=raw;
+  $('#vk-legacy-test').click();
+ }catch(e){$('#vk-legacy-status').textContent='Вставка: '+error(e)}
+};
 $('#vk-legacy-test').onclick=async()=>{
  const input=$('#vk-legacy-url');
  const raw=input.value;input.value='';
