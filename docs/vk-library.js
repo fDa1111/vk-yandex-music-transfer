@@ -68,18 +68,25 @@ async function pages(method,params,request,progress,stop=()=>false){
 }
 async function load(source,request,progress,stop=()=>false,ownerId=null){
  if(!['liked','playlists','all'].includes(source))throw Error('Неизвестный источник ВК');
- if(source!=='liked'&&!/^[1-9]\d{0,14}$/.test(String(ownerId??'')))
-  throw Error('Для загрузки плейлистов нужен user_id владельца из авторизации VK Music');
+ let resolvedOwner=String(ownerId??'');
+ if(source!=='liked'&&!/^[1-9]\d{0,14}$/.test(resolvedOwner)){
+  // Compatibility with an older cached app.js: resolve the owner inside the
+  // library too, rather than sending an undefined owner_id to audio.getPlaylists.
+  const data=await request('users.get',{});
+  resolvedOwner=String(data?.response?.[0]?.id??data?.response?.id??'');
+  if(!/^[1-9]\d{0,14}$/.test(resolvedOwner))
+   throw Error('VK users.get не вернул ID аккаунта. Обнови страницу приложения и повтори подключение VK Music.');
+ }
  const out=[];
  if(source==='liked'||source==='all'){
   const results=await pages('audio.get',{},request,progress,stop);
   out.push(group('Мои аудиозаписи ВК','vk-liked',results,'liked'));
  }
  if(source==='playlists'||source==='all'){
-  const lists=await pages('audio.getPlaylists',{owner_id:ownerId},request,progress,stop);
+  const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
   const ids=new Set();
   for(const [index,p] of lists.entries()){
-   const owner=Number(p.owner_id??ownerId),id=Number(p.id);
+   const owner=Number(p.owner_id??resolvedOwner),id=Number(p.id);
    if(!Number.isSafeInteger(owner)||!Number.isSafeInteger(id)||id<0)
     throw Error('Плейлист №'+(index+1)+': ВК не вернул owner_id или id');
    const key='vk-'+owner+'-'+id;
