@@ -26,7 +26,7 @@ const norm=v=>String(v||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/�
 const clean=v=>String(v||'').trim().slice(0,180);
 function toast(text){let el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),6200)}
 function updateAuth(){
- $('#vk-status').textContent=s.vkToken?'VK ID: вход выполнен'+(s.vkName?' · '+s.vkName:'')+' · доступ к музыке не подтверждён':'Не подключён';
+ $('#vk-status').textContent=s.vkMusicToken?'VK Music: доступ к аудиозаписям подтверждён':s.vkToken?'VK ID: вход выполнен'+(s.vkName?' · '+s.vkName:'')+' · доступ к музыке не подтверждён':'Не подключён';
  $('#ya-status').textContent=s.yaToken?'Подключена'+(s.yaName?' · '+s.yaName:''):'Не подключена';
  for(const p of ['vk','ya']){$('#'+p+'-connect').hidden=!!s[p+'Token'];$('#'+p+'-disconnect').hidden=!s[p+'Token']}
  const vkSetupHint=$('#vk-setup-hint');if(vkSetupHint)vkSetupHint.hidden=Number.isSafeInteger(Number(s.config.vkAppId))&&Number(s.config.vkAppId)>0;
@@ -147,7 +147,11 @@ async function loadVK(){
   };
   const previous=new Map(s.lists.map(g=>[String(g.id),g]));
   for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
-  s.lists=[...s.lists.filter(g=>!replaceGroup(g)),...found];
+  const retained=s.lists.filter(g=>!replaceGroup(g));
+  // Loading one VK category makes it the active transfer selection.
+  // The other previously downloaded VK category stays available but unselected.
+  if(s.source!=='all')for(const g of retained)g.selected=false;
+  s.lists=[...retained,...found];
   persist();updateLists();
   $('#vk-blocked').hidden=true;
   const count=found.reduce((n,g)=>n+g.tracks.length,0),playlists=found.filter(g=>g.kind==='playlist').length;
@@ -301,7 +305,7 @@ $('#vk-legacy-test').onclick=async()=>{
   s.vkMusicToken=parsed.token;
   status.textContent='Доступ подтверждён: VK API вернул '+count+' песен. Токен будет забыт при закрытии или обновлении страницы.'+(parsed.expiresIn===0?' ВК выдал токен без фиксированного срока действия: после использования можно отозвать его.':'');
   $('#vk-legacy-clear').hidden=false;
-  $('#vk-blocked').hidden=true;
+  updateAuth();$('#vk-blocked').hidden=true;
   toast('Музыка доступна — нажми «Загрузить песни из ВК»');
  }catch(e){
   status.textContent='Проверка VK Music не прошла: '+error(e)+'. Токен не сохранён.';
@@ -313,6 +317,7 @@ $('#vk-legacy-clear').onclick=()=>{
  $('#vk-legacy-url').value='';
  $('#vk-legacy-clear').hidden=true;
  $('#vk-legacy-status').textContent='Токен забыт в этой вкладке. Это не отзыв доступа в ВК — при необходимости отзови его в настройках подключённых приложений.';
+ updateAuth();
  toast('Токен VK Music очищен из памяти вкладки');
 };
 function clearVKAuth(){s.vkToken='';s.vkName='';sessionStorage.removeItem(PREFIX+'-vk-token');sessionStorage.removeItem(PREFIX+'-vk-name');updateAuth()}
