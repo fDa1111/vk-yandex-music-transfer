@@ -1,0 +1,39 @@
+name: Проверка подключения API
+on:
+  push:
+    paths:
+      - 'docs/app.js'
+      - 'worker/index.js'
+      - 'wrangler.toml'
+      - '.github/workflows/api-health.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить Cloudflare Worker и CORS с домена сайта
+        env:
+          API_URL: https://vk-yandex-music-transfer.djoker100500.workers.dev
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --connect-timeout 12 --max-time 30 \
+            --output /tmp/music-health.json --dump-header /tmp/music-headers.txt \
+            --write-out '%{http_code}' \
+            --request POST --header 'Origin: https://fda1111.github.io' \
+            --header 'Content-Type: application/json' \
+            --data '{}' "${API_URL}/health")
+          echo "Worker /health HTTP ${status}"
+          cat /tmp/music-health.json
+          test "$status" = '200'
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          body = json.loads(Path('/tmp/music-health.json').read_text())
+          headers = Path('/tmp/music-headers.txt').read_text().lower()
+          assert body.get('ok') is True, f'Worker health failed: {body}'
+          assert 'access-control-allow-origin: https://fda1111.github.io' in headers, 'Wrong CORS allowed origin'
+          print('OK: Worker accepts requests from the website')
+          print('Yandex OAuth configured:', bool(body.get('yandexConfigured')))
+          PY
