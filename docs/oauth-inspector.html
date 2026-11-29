@@ -18,7 +18,8 @@
 <div class="row"><span>Client ID</span><strong id="appid"></strong></div>
 <div class="row"><span>Запрошенные права (scope)</span><strong id="scope"></strong></div>
 <div class="row"><span>response_type</span><strong id="response"></strong></div>
-<div class="row"><span>Домен возврата</span><strong id="redirect"></strong></div>
+<div class="row"><span>revoke (повторный запрос доступа)</span><strong id="revoke"></strong></div>
+<div class="row"><span>Домен возврата</span><strong id="redirect"></strong></div><p id="client-note" class="status"></p>
 <button id="copy" class="action" type="button">Скопировать только безопасные параметры</button>
 </div></div>
 <p class="foot">Вся обработка происходит в браузере: URL нигде не сохраняется и не отправляется на сервер. После проверки исходная ссылка немедленно очищается из поля. Если ты случайно опубликовал действующий токен, отзови соответствующее приложение в настройках ВК.</p>
@@ -34,7 +35,7 @@ byId('parse').addEventListener('click',()=>{
   try{
     const data=window.MusicBridgeOAuthInspector.inspect(source);
     publicDetails=data;
-    for(const [element,key] of [['flow','flow'],['domain','domain'],['appid','appId'],['scope','scope'],['response','responseType'],['redirect','redirectHost']]){
+    for(const [element,key] of [['flow','flow'],['domain','domain'],['appid','appId'],['scope','scope'],['response','responseType'],['revoke','revoke'],['redirect','redirectHost'],['client-note','clientNote']]){
       byId(element).textContent=data[key];
     }
     byId('result').hidden=false;
@@ -47,7 +48,7 @@ byId('parse').addEventListener('click',()=>{
 byId('copy').addEventListener('click',()=>{
   if(!publicDetails)return;
   const d=publicDetails;
-  const text=['OAuth type: '+d.flow,'client_id: '+d.appId,'scope: '+d.scope,'response_type: '+d.responseType,'auth_domain: '+d.domain,'redirect_host: '+d.redirectHost].join('\n');
+  const text=['OAuth type: '+d.flow,'client_id: '+d.appId,'scope: '+d.scope,'response_type: '+d.responseType,'revoke: '+d.revoke,'auth_domain: '+d.domain,'redirect_host: '+d.redirectHost].join('\n');
   navigator.clipboard.writeText(text).then(()=>{byId('status').className='status';byId('status').textContent='Скопированы только публичные параметры, без ссылок и токенов.';byId('status').hidden=false;}).catch(()=>{byId('status').className='status error';byId('status').textContent='Не удалось скопировать автоматически';byId('status').hidden=false;});
 });
 </script></body></html>
