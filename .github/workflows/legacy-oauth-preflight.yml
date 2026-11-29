@@ -1,0 +1,36 @@
+name: Проверка legacy OAuth для собственного App ID (без входа)
+on:
+  push:
+    paths:
+      - '.github/workflows/legacy-oauth-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить публичный этап авторизации, без аккаунта и токенов
+        run: |
+          python3 - <<'PY'
+          import requests
+          from urllib.parse import urlencode,urlsplit
+          q={
+            'client_id':'54930018',
+            'redirect_uri':'https://oauth.vk.ru/blank.html',
+            'response_type':'token',
+            'scope':'audio,offline',
+            'display':'page',
+            'v':'5.199'
+          }
+          url='https://oauth.vk.ru/authorize?'+urlencode(q)
+          r=requests.get(url,headers={'User-Agent':'Mozilla/5.0'},timeout=20,allow_redirects=True)
+          print('http_status=',r.status_code)
+          print('final_host=',urlsplit(r.url).hostname)
+          print('final_path=',urlsplit(r.url).path)
+          print('redirect_count=',len(r.history))
+          print('title_marker=',r.text.split('<title',1)[1][:120].split('</title>')[0] if '<title' in r.text else '-')
+          for term in ('Выбранный способ авторизации не доступен','Способ авторизации недоступен','Приложение не найдено','Неизвестное приложение','access denied','error_description','OAuth 2.0'):
+            print('text_marker',term,term.casefold() in r.text.casefold())
+          print('NOTE: anonymous GET cannot establish OAuth compatibility or audio permissions.')
+          PY
