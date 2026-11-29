@@ -139,6 +139,35 @@ async function repairMissingTracks(items,request,stop=()=>false){
  }
  return items;
 }
+async function recoverPlaylistSlots(lists,expected,ownerId,request,progress,stop){
+ // A default getPlaylists response can report 16 yet expose 14.
+ // As a final bounded read-only attempt, request individual positions.
+ // Restrict this expensive probe to small collections and small deficits.
+ const report={requested:0,added:0,rejected:0};
+ if(!Number.isSafeInteger(expected)||expected>30||expected<1||expected-lists.length>5)return report;
+ const known=new Set(lists.map(p=>String(p.owner_id??ownerId)+'_'+String(p.id)));
+ for(let offset=0;offset<expected&&lists.length<expected;offset++){
+  if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
+  // Keep under ~3 requests/s and stop immediately if VK enforces a rate limit.
+  if(offset>0)await new Promise(resolve=>setTimeout(resolve,380));
+  report.requested++;
+  try{
+   const response=await request('audio.getPlaylists',{owner_id:ownerId,offset,count:1});
+   if(!Array.isArray(response?.response?.items)){report.rejected++;break}
+   for(const playlist of response.response.items){
+    if(!playlist||!Number.isSafeInteger(Number(playlist.id)))continue;
+    const key=String(playlist.owner_id??ownerId)+'_'+String(playlist.id);
+    if(known.has(key))continue;
+    known.add(key);lists.push(playlist);report.added++;
+   }
+  }catch(err){
+   report.rejected++;
+   if(/VK API (?:6|29):|too many requests|flood control/i.test(String(err?.message||err)))break;
+  }
+  progress?.({method:'playlists-probe',loaded:lists.length,total:expected,offset:offset+1});
+ }
+ return report;
+}
 async function load(source,request,progress,stop=()=>false,ownerId=null){
  if(!['liked','playlists','all'].includes(source))throw Error('Неизвестный источник ВК');
  let resolvedOwner=String(ownerId??'');
@@ -182,8 +211,14 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
     }
    }
   }
+  const probe=lists.length<expected
+   ?await recoverPlaylistSlots(lists,expected,resolvedOwner,request,progress,stop)
+   :{requested:0,added:0,rejected:0};
   if(lists.length<expected){
-   out.vkWarnings=['ВК сообщил о '+expected+' плейлистах, но API отдал '+lists.length+' даже после проверки дополнительных категорий. Не удалось получить '+(expected-lists.length)+' плейлист(ов). Полученные доступны для переноса, но коллекция неполная.'];
+   out.vkWarnings=['ВК сообщил о '+expected+' плейлистах, но API отдал '+lists.length+
+    ' после проверки категорий'+(probe.requested?' и '+probe.requested+' отдельных позиций':'')+
+    '. Не удалось получить '+(expected-lists.length)+
+    ' плейлист(ов). Доступные списки сохранены, но коллекция неполная.'];
   }
   progress?.({method:'playlists-discovered',loaded:lists.length,total:expected,originalCount});
   const ids=new Set();
