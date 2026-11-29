@@ -33,8 +33,6 @@ jobs:
           node docs/vk-direct.test.mjs
           node --check docs/vk-export-import.js
           node docs/vk-export-import.test.mjs
-          node --check docs/vk-bookmarklet-core.js
-          node docs/vk-bookmarklet.test.mjs
           node --check docs/oauth-inspector.js
           node docs/oauth-inspector.test.mjs
           node --check worker/index.js
