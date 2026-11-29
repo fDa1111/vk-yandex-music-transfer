@@ -50,8 +50,23 @@ function updateLists(){
  }
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
- if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, плейлисты или всё вместе.';root.append(e);updateTransferSummary();return}
- for(const item of s.lists){
+ const actions=$('#list-actions');
+ if(actions)actions.hidden=!s.lists.length;
+ if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, альбомы и плейлисты.';root.append(e);updateTransferSummary();return}
+ const sections=[
+  {title:'Мои аудиозаписи',kind:'liked'},
+  {title:'Плейлисты ВК',kind:'playlist'},
+  {title:'Альбомы ВК',kind:'album'},
+  {title:'Подборки без подтверждённого типа',kind:'collection'},
+  {title:'Импортированные списки',kind:'file'}
+ ];
+ for(const section of sections){
+  const entries=s.lists.filter(item=>section.kind==='file'?item.source!=='vk':item.source==='vk'&&(section.kind==='liked'?(item.kind==='liked'||item.id==='vk-liked'):section.kind==='collection'?!['liked','playlist','album'].includes(item.kind):item.kind===section.kind));
+  if(!entries.length)continue;
+  const head=document.createElement('div');head.className='listkind';
+  head.textContent=section.title+' · '+entries.length;
+  root.append(head);
+ for(const item of entries){
    const div=document.createElement('div');div.className='listitem';const label=document.createElement('label');
    const check=document.createElement('input');check.type='checkbox';check.checked=item.selected!==false;
    check.addEventListener('change',()=>{item.selected=check.checked;persist();updateLists()});
@@ -63,6 +78,7 @@ function updateLists(){
     ?item.tracks.length+' доступных из '+(item.totalCount||item.tracks.length+missing)+' · '+missing+' без метаданных · '+type
     :item.tracks.length+' композиций · '+type;
    desc.append(strong,count);label.append(check,desc);div.append(label);root.append(div);
+ }
  }
  updateTransferSummary();
 }
@@ -329,6 +345,18 @@ function exportReport(){
  const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=href;a.download='music-bridge-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
 }
+$('#select-all-vk').onclick=()=>{
+ for(const item of s.lists)item.selected=true;
+ persist();updateLists();
+};
+$('#select-only-playlists').onclick=()=>{
+ for(const item of s.lists)item.selected=item.source==='vk'&&item.kind==='playlist';
+ persist();updateLists();
+};
+$('#select-only-albums').onclick=()=>{
+ for(const item of s.lists)item.selected=item.source==='vk'&&item.kind==='album';
+ persist();updateLists();
+};
 $('#vk-connect').onclick=connectVK;$('#ya-connect').onclick=connectYA;$('#vk-load').onclick=loadVK;
 $('#vk-legacy-clipboard').onclick=async()=>{
  try{
