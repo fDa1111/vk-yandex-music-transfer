@@ -1,0 +1,42 @@
+name: Проверка VK API на опубликованном Worker
+on:
+  push:
+    paths:
+      - 'worker/index.js'
+      - '.github/workflows/vk-live-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Дождаться исправления Cloudflare и проверить VK API без личного токена
+        env:
+          API_URL: https://vk-yandex-music-transfer.djoker100500.workers.dev
+        run: |
+          set -euo pipefail
+          for n in $(seq 1 10); do
+            status=$(curl --silent --show-error --connect-timeout 8 --max-time 20 \
+              --output /tmp/vk-smoke.json --write-out '%{http_code}' \
+              --request POST --header 'Origin: https://fda1111.github.io' \
+              --header 'Content-Type: application/json' \
+              --header 'Authorization: Bearer CI-test-invalid-token-123456789' \
+              --data '{"method":"audio.get","params":{"count":1}}' \
+              "${API_URL}/vk/method")
+            echo "Attempt ${n}: HTTP ${status}"
+            if [ "$status" = "400" ] && grep -q '"error":"VK API:' /tmp/vk-smoke.json; then
+              echo "PASS: Worker executed VK audio.get; VK rejected the dummy token normally."
+              exit 0
+            fi
+            if grep -q 'Invalid redirect value' /tmp/vk-smoke.json; then
+              echo "Still running old Cloudflare Worker; next check."
+              sleep 12
+              continue
+            fi
+            echo "Unexpected Worker response:"
+            head -c 450 /tmp/vk-smoke.json; echo
+            exit 1
+          done
+          echo "::error::Cloudflare Worker has not picked up the redirect fix."
+          exit 1
