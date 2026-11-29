@@ -92,6 +92,8 @@ const partialLoad=await load('playlists',async(method,params)=>{
 },null,undefined,'100');
 assert.equal(partialLoad.length,14);
 assert.match(partialLoad.vkWarnings[0],/16.*14/);
+assert.equal(partialLoad[0].vkCollectionWarning,partialLoad.vkWarnings[0]);
+assert.equal(partialLoad[0].tracks.length,1);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
