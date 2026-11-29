@@ -168,6 +168,19 @@ async function recoverPlaylistSlots(lists,expected,ownerId,request,progress,stop
  }
  return report;
 }
+function playlistCategory(playlist,match,filterSets){
+ const declared=String(playlist?.type||'').toLocaleLowerCase('en');
+ if(playlist?.is_album===true||declared==='album'||declared==='music_album')return 'album';
+ if(declared==='playlist'||declared==='user_playlist')return 'playlist';
+ const albums=filterSets.albums?.has(match);
+ const owned=filterSets.owned?.has(match);
+ const followed=filterSets.followed?.has(match);
+ // Some VK clients silently ignore a filters parameter. A strict album-only
+ // match is useful; an item present in all three is ambiguous.
+ if(albums&&!(owned||followed))return 'album';
+ if(!albums&&(owned||followed))return 'playlist';
+ return 'collection';
+}
 async function load(source,request,progress,stop=()=>false,ownerId=null){
  if(!['liked','playlists','all'].includes(source))throw Error('Неизвестный источник ВК');
  let resolvedOwner=String(ownerId??'');
@@ -189,36 +202,40 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
   const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
   const expected=lists.vkExpectedCount??lists.length;
   const originalCount=lists.length;
-  if(lists.length<expected){
-   // VK sometimes excludes followed/album playlists from the default list
-   // while still counting them. Probe documented read-only filters.
-   const known=new Set(lists.map(p=>String(p.owner_id??resolvedOwner)+'_'+String(p.id)));
-   for(const filters of ['owned','followed','albums']){
-    if(lists.length>=expected)break;
-    if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
-    try{
-     const filtered=await pages('audio.getPlaylists',{owner_id:resolvedOwner,filters},request,progress,stop);
-     for(const p of filtered){
-      if(!p||!Number.isSafeInteger(Number(p.id)))continue;
-      const key=String(p.owner_id??resolvedOwner)+'_'+String(p.id);
-      if(known.has(key))continue;
-      known.add(key);
-      lists.push(p);
-     }
-    }catch(_error){
-     // A token may reject filter variants. Keep the already loaded
-     // collection and retain an explicit warning if still incomplete.
+  // VK app shows separate "Мои альбомы" and "Мои плейлисты".
+  // Compare documented filter sets, not title heuristics.
+  const makeKey=p=>String(p.owner_id??resolvedOwner)+'_'+String(p.id);
+  const known=new Set(lists.map(makeKey));
+  const filterSets={},filterCounts={};
+  for(const filters of ['owned','followed','albums']){
+   if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
+   try{
+    const filtered=await pages('audio.getPlaylists',{owner_id:resolvedOwner,filters},request,progress,stop);
+    const ids=new Set(filtered.filter(p=>p&&Number.isSafeInteger(Number(p.id))).map(makeKey));
+    filterSets[filters]=ids;
+    filterCounts[filters]={received:filtered.length,reported:filtered.vkExpectedCount??filtered.length};
+    for(const p of filtered){
+     if(!p||!Number.isSafeInteger(Number(p.id)))continue;
+     const key=makeKey(p);
+     if(known.has(key))continue;
+     known.add(key);lists.push(p);
     }
+   }catch(_error){
+    // Classification is best-effort; never discard a valid playlist.
    }
   }
+  const initialKeys=new Set(lists.map(makeKey));
+  const effective=Object.values(filterSets).some(ids=>
+    ids.size>0&&ids.size<initialKeys.size);
+  const classifier=effective?filterSets:{};
   const probe=lists.length<expected
    ?await recoverPlaylistSlots(lists,expected,resolvedOwner,request,progress,stop)
    :{requested:0,added:0,rejected:0};
   if(lists.length<expected){
-   out.vkWarnings=['ВК сообщил о '+expected+' плейлистах, но API отдал '+lists.length+
-    ' после проверки категорий'+(probe.requested?' и '+probe.requested+' отдельных позиций':'')+
-    '. Не удалось получить '+(expected-lists.length)+
-    ' плейлист(ов). Доступные списки сохранены, но коллекция неполная.'];
+   out.vkWarnings=['Метод ВК сообщил о '+expected+' музыкальных подборках, но вернул '+lists.length+
+    ' даже после проверки категорий'+(probe.requested?' и '+probe.requested+' отдельных позиций':'')+
+    '. Разница в '+(expected-lists.length)+
+    ' позиции не обязательно означает столько же недостающих пользовательских плейлистов. Полученные подборки сохранены.'];
   }
   progress?.({method:'playlists-discovered',loaded:lists.length,total:expected,originalCount});
   const ids=new Set();
@@ -230,15 +247,24 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    if(ids.has(key))throw Error('ВК повторил плейлист '+key);ids.add(key);
    const songs=await pages('audio.get',{owner_id:owner,album_id:id},request,progress,stop);
    await repairMissingTracks(songs,request,stop);
-   out.push(group(p.title||'Плейлист '+(index+1),key,songs,'playlist'));
-   progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Плейлист',loaded:songs.length});
+   const category=playlistCategory(p,makeKey(p),classifier);
+   const entry=group(p.title||'Подборка '+(index+1),key,songs,category);
+   entry.categoryConfidence=category==='collection'?'unknown':'filtered';
+   out.push(entry);
+   progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Подборка',loaded:songs.length});
   }
   if(out.vkWarnings?.length){
-   const first=out.find(x=>x.kind==='playlist');
+   const first=out.find(x=>x.kind!=='liked');
    if(first)first.vkCollectionWarning=out.vkWarnings[0]; // persists without secrets
   }
+  out.vkCategories={
+   albums:out.filter(x=>x.kind==='album').length,
+   playlists:out.filter(x=>x.kind==='playlist').length,
+   unidentified:out.filter(x=>x.kind==='collection').length,
+   apiCount:expected,received:lists.length,filtersEffective:effective
+  };
  }
  return out;
 }
-root.MusicBridgeLibrary=Object.freeze({plan,load,pages,collectionLabel});
+root.MusicBridgeLibrary=Object.freeze({plan,load,pages,collectionLabel,playlistCategory});
 })(typeof window==='undefined'?globalThis:window);
