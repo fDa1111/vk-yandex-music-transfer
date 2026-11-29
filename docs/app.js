@@ -36,9 +36,17 @@ function updateLists(){
  const root=$('#playlist-list');root.replaceChildren();
  const partialNote=$('#vk-partial-note');
  if(partialNote){
-  const warning=s.lists.find(g=>g.vkCollectionWarning)?.vkCollectionWarning||'';
-  partialNote.textContent=warning;
-  partialNote.hidden=!warning;
+  const warnings=[];
+  const collectionWarning=s.lists.find(g=>g.vkCollectionWarning)?.vkCollectionWarning;
+  if(collectionWarning)warnings.push(collectionWarning);
+  const affected=s.lists.filter(g=>Number(g.unavailableCount)>0);
+  for(const g of affected.slice(0,12)){
+   const positions=(g.missingTracks||[]).slice(0,8).map(t=>'№'+t.position).join(', ');
+   warnings.push('«'+g.name+'»: '+g.unavailableCount+' записей без исполнителя или названия в ответе ВК'+(positions?' (позиции '+positions+')':'')+'. Они не будут переноситься, остальные песни сохранены.');
+  }
+  if(affected.length>12)warnings.push('Других списков с недоступными записями: '+(affected.length-12)+'.');
+  partialNote.textContent=warnings.join(' ');
+  partialNote.hidden=!warnings.length;
  }
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
@@ -48,7 +56,12 @@ function updateLists(){
    const check=document.createElement('input');check.type='checkbox';check.checked=item.selected!==false;
    check.addEventListener('change',()=>{item.selected=check.checked;persist();updateLists()});
    const desc=document.createElement('span');const strong=document.createElement('strong');strong.textContent=item.name;
-   const count=document.createElement('small');count.textContent=item.tracks.length+' композиций · '+(item.source==='vk'?(item.kind==='liked'||item.id==='vk-liked'?'Моя музыка ВК':'Плейлист ВК'):'Файл');
+   const count=document.createElement('small');
+   const missing=Number(item.unavailableCount)||0;
+   const type=item.source==='vk'?(item.kind==='liked'||item.id==='vk-liked'?'Моя музыка ВК':'Плейлист ВК'):'Файл';
+   count.textContent=missing
+    ?item.tracks.length+' доступных из '+(item.totalCount||item.tracks.length+missing)+' · '+missing+' без метаданных · '+type
+    :item.tracks.length+' композиций · '+type;
    desc.append(strong,count);label.append(check,desc);div.append(label);root.append(div);
  }
  updateTransferSummary();
@@ -62,6 +75,7 @@ function updateTransferSummary(){
  const volume=s.dest==='separate'?p.entries.length:p.uniqueCount;
  el.textContent='Выбрано '+p.groups+' списков · '+p.sourceCount+' треков · '+volume+' к переносу '+action+
  (p.duplicates?' · исключено повторов: '+p.duplicates:'')+
+ (p.unavailableCount?' · не перенесутся без метаданных: '+p.unavailableCount:'')+
  (s.dest==='separate'?' · названия плейлистов сохраняются':'');
 }
 function setRunning(value){s.running=value;$('#preview').disabled=value;$('#transfer-start').disabled=value;$('#transfer-stop').hidden=!value}
@@ -175,8 +189,10 @@ async function loadVK(){
   persist();updateLists();
   $('#vk-blocked').hidden=true;
   const count=found.reduce((n,g)=>n+g.tracks.length,0),playlists=found.filter(g=>g.kind==='playlist').length;
-  $('#library-hint').textContent='Загружено: '+count+' треков в '+found.length+' списках, плейлистов: '+playlists+'. '+(partial?'ВК вернул неполный список плейлистов; смотри предупреждение ниже.':'Выбери нужные списки ниже.');
-  toast(partial?'Загружены доступные плейлисты. ВК сообщил о недостающих списках.':'Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
+  const missing=found.reduce((n,g)=>n+(Number(g.unavailableCount)||0),0);
+  const isIncomplete=partial||missing>0;
+  $('#library-hint').textContent='Загружено: '+count+' доступных треков в '+found.length+' списках, плейлистов: '+playlists+'. '+(missing?'Без метаданных: '+missing+'. ':'')+(isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
+  toast(isIncomplete?'Полученные песни сохранены; смотри предупреждение о недоступных записях.':'Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
  }catch(e){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
@@ -250,7 +266,7 @@ async function playlist(name,sourceId='one'){
 function showReport(){
  const div=$('#report');div.replaceChildren();
  for(const item of s.report.slice(-100)){
-  const p=document.createElement('p');p.className=item.status==='error'?'failed':item.status==='added'?'success':'';
+  const p=document.createElement('p');p.className=(item.status==='error'||item.status==='unavailable')?'failed':item.status==='added'?'success':'';
   p.textContent=item.artist+' — '+item.title+' · '+item.status+' · '+item.details;div.append(p);
  }
  $('#report-download').hidden=!s.report.length;
@@ -261,12 +277,23 @@ async function transfer(preview){
  if(!tracks.length){toast('Сначала выбери музыку');return}
  const total=tracks.length;
  const partialWarning=s.lists.find(g=>g.selected!==false&&g.vkCollectionWarning)?.vkCollectionWarning;
+ const missingWarning=selection.unavailableCount?'У '+selection.unavailableCount+' треков ВК отсутствуют данные исполнителя/названия. Они не будут перенесены.':'';
  const confirmation='Перенести '+total+' треков в Яндекс Музыку'+
   (s.dest==='likes'?' («Мне нравится»)':s.dest==='separate'?' (отдельные плейлисты)':' (один плейлист)')+
   '?'+(selection.duplicates?' Повторов исключено: '+selection.duplicates+'.':'')+
-  (partialWarning?'\n\nВНИМАНИЕ: '+partialWarning+' Продолжить перенос только полученных треков?':'');
+  (partialWarning?'\n\nВНИМАНИЕ: '+partialWarning:'')+
+  (missingWarning?'\n\nВНИМАНИЕ: '+missingWarning:'')+
+  (partialWarning||missingWarning?'\nПродолжить перенос только доступных треков?':'');
  if(!preview&&!confirm(confirmation))return;
- const list=preview?tracks.slice(0,20):tracks;s.report=[];s.stop=false;setRunning(true);
+ const list=preview?tracks.slice(0,20):tracks;
+ s.report=s.lists.filter(g=>g.selected!==false&&g.unavailableCount).flatMap(g=>
+  (g.missingTracks||[]).map(t=>({
+   artist:'',title:'Трек №'+t.position+' (недоступен в ВК)',
+   listName:g.name,status:'unavailable',
+   details:'ВК не предоставил исполнителя или название. В Яндекс не отправлялся.'
+  }))
+ );
+ s.stop=false;setRunning(true);showReport();
  try{
   let i=0;
   for(const t of list){
