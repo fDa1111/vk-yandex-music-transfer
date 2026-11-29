@@ -1,6 +1,9 @@
 name: Проверка публичного VK плейлиста без авторизации
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-playlist-probe.yml'
 permissions:
   contents: read
 jobs:
