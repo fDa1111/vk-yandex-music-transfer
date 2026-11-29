@@ -1,0 +1,72 @@
+/* Browser-only VK API transport.
+ * VK ID browser access tokens can be restricted to the IP that authorized them.
+ * JSONP is supported by VK API and sends read-only requests from the same browser.
+ * Every script points only to https://api.vk.com, no third-party proxy is involved.
+ */
+(function (root) {
+  'use strict';
+  const API = 'https://api.vk.com/method/';
+  const METHODS = new Set(['audio.get', 'audio.getPlaylists']);
+  const VERSION = '5.199';
+  let serial = 0;
+
+  function request(method, params, accessToken, options = {}) {
+    if (!METHODS.has(method)) return Promise.reject(new Error('Недоступный метод VK API'));
+    if (typeof accessToken !== 'string' || accessToken.length < 12) {
+      return Promise.reject(new Error('Сначала войди через VK ID'));
+    }
+    const count = Math.min(Math.max(Number(params?.count) || 100, 1), 200);
+    const offset = Math.min(Math.max(Number(params?.offset) || 0, 0), 200000);
+    const callback = '__musicBridgeVK_' + Date.now().toString(36)
+      + '_' + (++serial).toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    const url = new URL(API + method);
+    url.searchParams.set('access_token', accessToken);
+    url.searchParams.set('v', VERSION);
+    url.searchParams.set('count', String(count));
+    url.searchParams.set('offset', String(offset));
+    for (const field of ['owner_id', 'album_id']) {
+      const value = params?.[field];
+      if (value !== undefined && (field === 'owner_id' ? /^-?\d+$/ : /^\d+$/).test(String(value))) {
+        url.searchParams.set(field, String(value));
+      }
+    }
+    url.searchParams.set('callback', callback);
+    const timeoutMs = Math.min(Math.max(Number(options.timeoutMs) || 25000, 5000), 60000);
+
+    return new Promise((resolve, reject) => {
+      const tag = document.createElement('script');
+      tag.async = true;
+      tag.referrerPolicy = 'no-referrer';
+      let settled = false;
+      let timer;
+      function finish(err, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        tag.onerror = null;
+        tag.remove();
+        delete root[callback];
+        if (err) reject(err);
+        else resolve(value);
+      }
+      root[callback] = (data) => {
+        if (!data || typeof data !== 'object') {
+          finish(new Error('ВК вернул неожиданный ответ'));
+        } else if (data.error) {
+          const number = Number(data.error.error_code) || 0;
+          const description = String(data.error.error_msg || 'Доступ запрещён').slice(0, 240);
+          finish(new Error('VK API ' + number + ': ' + description));
+        } else if (!data.response) {
+          finish(new Error('ВК не вернул данные'));
+        } else {
+          finish(null, data);
+        }
+      };
+      tag.onerror = () => finish(new Error('Браузер не смог выполнить запрос к api.vk.com. Проверь блокировщики и подключение.'));
+      timer = setTimeout(() => finish(new Error('ВК не ответил за ' + Math.round(timeoutMs / 1000) + ' секунд')), timeoutMs);
+      tag.src = url.toString();
+      document.head.appendChild(tag);
+    });
+  }
+  root.MusicBridgeVK = Object.freeze({ request });
+})(window);
