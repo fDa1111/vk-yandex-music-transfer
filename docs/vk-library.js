@@ -108,6 +108,37 @@ async function pages(method,params,request,progress,stop=()=>false){
  }
  throw Error(method+': превышен безопасный предел пагинации, импорт не выполнен.');
 }
+async function repairMissingTracks(items,request,stop=()=>false){
+ const candidates=new Map();
+ for(const [index,item] of items.entries()){
+  if(track(item))continue;
+  const payload=item?.audio&&typeof item.audio==='object'?item.audio:item;
+  const id=String(payload?.id??''),owner=String(payload?.owner_id??'');
+  if(/^\d{1,15}$/.test(id)&&/^-?\d{1,15}$/.test(owner)){
+   const key=owner+'_'+id;
+   if(!candidates.has(key))candidates.set(key,[]);
+   candidates.get(key).push(index);
+  }
+ }
+ const ids=[...candidates.keys()];
+ for(let offset=0;offset<ids.length;offset+=20){
+  if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
+  try{
+   const response=await request('audio.getById',{audios:ids.slice(offset,offset+20).join(',')});
+   const returned=response?.response;
+   if(!Array.isArray(returned))continue;
+   for(const t of returned){
+    if(!track(t))continue;
+    const key=String(t.owner_id)+'_'+String(t.id);
+    for(const position of candidates.get(key)||[])items[position]=t;
+   }
+  }catch(_error){
+   // audio.getById might be restricted for this token. Missing entries
+   // remain flagged; never block the rest of the collection.
+  }
+ }
+ return items;
+}
 async function load(source,request,progress,stop=()=>false,ownerId=null){
  if(!['liked','playlists','all'].includes(source))throw Error('Неизвестный источник ВК');
  let resolvedOwner=String(ownerId??'');
@@ -122,13 +153,39 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
  const out=[];
  if(source==='liked'||source==='all'){
   const results=await pages('audio.get',{},request,progress,stop);
+  await repairMissingTracks(results,request,stop);
   out.push(group('Мои аудиозаписи ВК','vk-liked',results,'liked'));
  }
  if(source==='playlists'||source==='all'){
   const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
-  if(lists.vkMissingCount>0){
-   out.vkWarnings=['ВК сообщил о '+lists.vkExpectedCount+' плейлистах, но API отдал '+lists.length+'. Не удалось получить '+lists.vkMissingCount+' плейлист(ов). Найденные доступны для переноса, но коллекция неполная.'];
+  const expected=lists.vkExpectedCount??lists.length;
+  const originalCount=lists.length;
+  if(lists.length<expected){
+   // VK sometimes excludes followed/album playlists from the default list
+   // while still counting them. Probe documented read-only filters.
+   const known=new Set(lists.map(p=>String(p.owner_id??resolvedOwner)+'_'+String(p.id)));
+   for(const filters of ['owned','followed','albums']){
+    if(lists.length>=expected)break;
+    if(stop())throw Error('Загрузка ВК остановлена. Сохранённые списки не изменены.');
+    try{
+     const filtered=await pages('audio.getPlaylists',{owner_id:resolvedOwner,filters},request,progress,stop);
+     for(const p of filtered){
+      if(!p||!Number.isSafeInteger(Number(p.id)))continue;
+      const key=String(p.owner_id??resolvedOwner)+'_'+String(p.id);
+      if(known.has(key))continue;
+      known.add(key);
+      lists.push(p);
+     }
+    }catch(_error){
+     // A token may reject filter variants. Keep the already loaded
+     // collection and retain an explicit warning if still incomplete.
+    }
+   }
   }
+  if(lists.length<expected){
+   out.vkWarnings=['ВК сообщил о '+expected+' плейлистах, но API отдал '+lists.length+' даже после проверки дополнительных категорий. Не удалось получить '+(expected-lists.length)+' плейлист(ов). Полученные доступны для переноса, но коллекция неполная.'];
+  }
+  progress?.({method:'playlists-discovered',loaded:lists.length,total:expected,originalCount});
   const ids=new Set();
   for(const [index,p] of lists.entries()){
    const owner=Number(p.owner_id??resolvedOwner),id=Number(p.id);
@@ -137,6 +194,7 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    const key='vk-'+owner+'-'+id;
    if(ids.has(key))throw Error('ВК повторил плейлист '+key);ids.add(key);
    const songs=await pages('audio.get',{owner_id:owner,album_id:id},request,progress,stop);
+   await repairMissingTracks(songs,request,stop);
    out.push(group(p.title||'Плейлист '+(index+1),key,songs,'playlist'));
    progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Плейлист',loaded:songs.length});
   }
