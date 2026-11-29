@@ -156,7 +156,7 @@ const filtered=await load('playlists',async(method,params)=>{
 assert.equal(filtered.length,4);
 assert.equal(filtered.vkWarnings,undefined);
 assert.ok(filterCalls.some(x=>x.method==='audio.getPlaylists'&&x.params.filters==='followed'));
-assert.deepEqual(filtered.map(x=>x.name),['Owned 1','Owned 2','Followed 1','Followed 2']);
+assert.deepEqual(Array.from(filtered,x=>x.name),['Owned 1','Owned 2','Followed 1','Followed 2']);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
