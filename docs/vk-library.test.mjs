@@ -61,6 +61,37 @@ await assert.rejects(pages('audio.get',{},mismatch),/количество изм
 const badOwner=async m=>({response:m==='audio.getPlaylists'?{count:1,items:[{id:1,title:'No owner'}]}:{count:0,items:[]}});
 const inherited=await load('playlists',badOwner,null,undefined,'100');
 assert.equal(inherited[0].id,'vk-100-1');
+// VK returned a short playlist page: count=16 but only 14 items.
+const sixteen=Array.from({length:16},(_,i)=>({owner_id:100,id:i+1,title:'Список '+(i+1)}));
+const playlistCalls=[];
+const shortPage=async(method,{count,offset})=>{
+ assert.equal(method,'audio.getPlaylists');
+ playlistCalls.push(offset);
+ return {response:{count:16,items:offset===0?sixteen.slice(0,14):sixteen.slice(offset,offset+count)}};
+};
+const fixed=await pages('audio.getPlaylists',{owner_id:'100'},shortPage);
+assert.equal(fixed.length,16);
+assert.deepEqual(playlistCalls,[0,14]);
+assert.equal(fixed.vkMissingCount,0);
+
+// If VK hides two playlists despite reporting 16, keep 14 visible ones,
+// make the discrepancy explicit, and don't claim the import is complete.
+const missingCalls=[];
+const missingPlaylists=async(method,{offset})=>{
+ missingCalls.push(offset);
+ return {response:{count:16,items:offset===0?sixteen.slice(0,14):[]}};
+};
+const partial=await pages('audio.getPlaylists',{owner_id:'100'},missingPlaylists);
+assert.equal(partial.length,14);
+assert.equal(partial.vkExpectedCount,16);
+assert.equal(partial.vkMissingCount,2);
+assert.deepEqual(missingCalls,[0,14,15,16]);
+const partialLoad=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists')return {response:{count:16,items:params.offset===0?sixteen.slice(0,14):[]}};
+ return {response:{count:1,items:[{artist:'Muse',title:'Track 1'}]}};
+},null,undefined,'100');
+assert.equal(partialLoad.length,14);
+assert.match(partialLoad.vkWarnings[0],/16.*14/);
 const g=got.slice(1);g[0].selected=false;
 assert.equal(plan(g,'likes').entries.length,2);
 console.log('PASS: VK 902 songs, playlist pagination, duplicate titles, likes dedup, incomplete-page rejection');
