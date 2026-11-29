@@ -4,7 +4,7 @@
 (function(root){
   'use strict';
   const hosts=new Set(['oauth.vk.ru','oauth.vk.com','id.vk.ru','id.vk.com']);
-  const danger=new Set(['access_token','refresh_token','id_token','code','device_id','client_secret','state','token','session','auth_key','secret','password']);
+  const danger=new Set(['access_token','refresh_token','id_token','code','device_id','client_secret','token','session','auth_key','secret','password']);
   function inspect(raw){
     const value=String(raw||'').trim();
     if(value.length>4096)throw Error('Ссылка слишком длинная. Не вставляй сюда ссылку с токеном.');
