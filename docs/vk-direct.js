@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const API = 'https://api.vk.com/method/';
-  const METHODS = new Set(['audio.get', 'audio.getPlaylists']);
+  const METHODS = new Set(['audio.get', 'audio.getPlaylists', 'users.get']);
   const VERSION = '5.199';
   let serial = 0;
 
@@ -17,13 +17,18 @@
     }
     const count = Math.min(Math.max(Number(params?.count) || 100, 1), 200);
     const offset = Math.min(Math.max(Number(params?.offset) || 0, 0), 200000);
+    if (method === 'audio.getPlaylists' && !/^[1-9]\d{0,14}$/.test(String(params?.owner_id ?? ''))) {
+      return Promise.reject(new Error('Для загрузки плейлистов ВК требуется user_id владельца'));
+    }
     const callback = '__musicBridgeVK_' + Date.now().toString(36)
       + '_' + (++serial).toString(36) + '_' + Math.random().toString(36).slice(2, 10);
     const url = new URL(API + method);
     url.searchParams.set('access_token', accessToken);
     url.searchParams.set('v', VERSION);
-    url.searchParams.set('count', String(count));
-    url.searchParams.set('offset', String(offset));
+    if (method !== 'users.get') {
+      url.searchParams.set('count', String(count));
+      url.searchParams.set('offset', String(offset));
+    }
     for (const field of ['owner_id', 'album_id']) {
       const value = params?.[field];
       if (value !== undefined && (field === 'owner_id' ? /^-?\d+$/ : /^\d+$/).test(String(value))) {
