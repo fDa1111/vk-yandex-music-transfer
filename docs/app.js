@@ -243,13 +243,17 @@ async function loadVK(){
   $('#vk-audit-result').textContent='';
   persist();updateLists();
   $('#vk-blocked').hidden=true;
-  const count=found.reduce((n,g)=>n+g.tracks.length,0),categories=found.vkCategories||null;
-  const playlists=categories?.playlists??found.filter(g=>g.kind==='playlist').length;
-  const albums=categories?.albums??found.filter(g=>g.kind==='album').length;
-  const uncertain=categories?.unidentified??found.filter(g=>g.kind==='collection').length;
+  const count=found.reduce((n,g)=>n+g.tracks.length,0);
+  const playlists=found.filter(g=>g.kind==='playlist').length;
+  const albums=found.filter(g=>g.kind==='album').length;
+  const uncertain=found.filter(g=>g.kind==='collection').length;
   const missing=found.reduce((n,g)=>n+(Number(g.unavailableCount)||0),0);
+  const restored=Number(found.vkRestoredFromOtherLists)||0;
   const isIncomplete=partial||missing>0;
-  $('#library-hint').textContent='Загружено: '+count+' доступных треков в '+found.length+' списках. Альбомов: '+albums+', плейлистов: '+playlists+', без подтверждённого типа: '+uncertain+'. '+(missing?'Без метаданных: '+missing+'. ':'')+(isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
+  $('#library-hint').textContent='Загружено: '+count+' доступных записей в '+found.length+' списках. Альбомов: '+albums+', плейлистов: '+playlists+', без подтверждённого типа: '+uncertain+'. '+
+   (restored?'Восстановлено по совпадению с другими списками: '+restored+'. ':'')+
+   (missing?'Без метаданных: '+missing+'. ':'')+
+   (isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
   toast(isIncomplete?'Полученные песни сохранены; смотри предупреждения о неполных данных.':'Из ВК загружено '+count+' треков. Подборок: '+(found.length-(s.source==='all'?1:0)));
  }catch(e){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
