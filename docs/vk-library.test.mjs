@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const src=await readFile(new URL('./vk-library.js',import.meta.url),'utf8');
 const window={};
-vm.runInNewContext(src,{window,Number,String,Map,Set,Array,Error});
+vm.runInNewContext(src,{window,Number,String,Map,Set,Array,Error,setTimeout:(callback)=>callback()});
 const {pages,load,plan}=window.MusicBridgeLibrary;
 const calls=[];
 const songs={};
@@ -94,6 +94,23 @@ assert.equal(partialLoad.length,14);
 assert.match(partialLoad.vkWarnings[0],/16.*14/);
 assert.equal(partialLoad[0].vkCollectionWarning,partialLoad.vkWarnings[0]);
 assert.equal(partialLoad[0].tracks.length,1);
+// If VK's large request sees only 14/16, single-item offset probes may
+// expose the remaining two even when filtered bulk requests don't.
+const perSlotCalls=[];
+const bySlot=await load('playlists',async(method,params)=>{
+ if(method==='audio.getPlaylists'){
+  perSlotCalls.push({offset:params.offset,count:params.count,filter:params.filters});
+  const items=params.count===1?sixteen.slice(params.offset,params.offset+1):
+    params.offset===0?sixteen.slice(0,14):[];
+  return {response:{count:16,items}};
+ }
+ return {response:{count:1,items:[{artist:'Muse',title:'One'}]}};
+},null,undefined,'100');
+assert.equal(bySlot.length,16);
+assert.equal(bySlot.vkWarnings,undefined);
+assert.ok(perSlotCalls.some(c=>c.count===1&&c.offset===14));
+assert.ok(perSlotCalls.some(c=>c.count===1&&c.offset===15));
+
 // A deleted/restricted song (#208) lacks artist/title. It must not prevent
 // the other 208 songs or other playlists from being imported.
 const withGap=Array.from({length:209},(_,i)=>i===207?{id:208,owner_id:100}:{
