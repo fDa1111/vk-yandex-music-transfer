@@ -13,7 +13,7 @@ assert.equal(result.flow,'Legacy OAuth');
 assert.equal(result.redirectHost,'oauth.vk.ru');
 assert.throws(()=>inspect('https://oauth.vk.ru/blank.html#access_token=REDACTED&expires_in=0'),/фрагмент/);
 assert.throws(()=>inspect('https://oauth.vk.ru/authorize?client_id=54930018&code=test'),/конфиденциальные/);
-assert.throws(()=>inspect('https://oauth.vk.ru/authorize?client_id=54930018&state=test'),/конфиденциальные/);
+assert.equal(inspect('https://oauth.vk.ru/authorize?client_id=54930018&state=secret-csrf')?.appId,'54930018');
 assert.throws(()=>inspect('https://oauth.vk.ru.evil.example/authorize?client_id=54930018'),/официальной/);
 assert.throws(()=>inspect('https://oauth.vk.ru/blank.html'),/не исходная/);
 console.log('PASS: local OAuth inspector extracts public fields and refuses tokens, post-auth callbacks, fake domains.');
