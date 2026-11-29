@@ -35,15 +35,27 @@ function updateLists(){
  const root=$('#playlist-list');root.replaceChildren();
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
- if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Получи музыку ВК или загрузи TXT, CSV, JSON.';root.append(e);return}
+ if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, плейлисты или всё вместе.';root.append(e);updateTransferSummary();return}
  for(const item of s.lists){
    const div=document.createElement('div');div.className='listitem';const label=document.createElement('label');
    const check=document.createElement('input');check.type='checkbox';check.checked=item.selected!==false;
    check.addEventListener('change',()=>{item.selected=check.checked;persist();updateLists()});
    const desc=document.createElement('span');const strong=document.createElement('strong');strong.textContent=item.name;
-   const count=document.createElement('small');count.textContent=item.tracks.length+' композиций · '+(item.source==='vk'?'ВКонтакте':'Файл');
+   const count=document.createElement('small');count.textContent=item.tracks.length+' композиций · '+(item.source==='vk'?(item.kind==='liked'||item.id==='vk-liked'?'Моя музыка ВК':'Плейлист ВК'):'Файл');
    desc.append(strong,count);label.append(check,desc);div.append(label);root.append(div);
  }
+ updateTransferSummary();
+}
+function updateTransferSummary(){
+ const el=$('#transfer-summary');
+ if(!el||!window.MusicBridgeLibrary)return;
+ const p=window.MusicBridgeLibrary.plan(s.lists,s.dest);
+ if(!p.sourceCount){el.textContent='Сначала загрузи музыку из ВК и отметь нужные списки.';return}
+ const action=s.dest==='likes'?'в «Мне нравится»':s.dest==='one'?'в один плейлист':'в отдельные плейлисты';
+ const volume=s.dest==='separate'?p.entries.length:p.uniqueCount;
+ el.textContent='Выбрано '+p.groups+' списков · '+p.sourceCount+' треков · '+volume+' к переносу '+action+
+ (p.duplicates?' · исключено повторов: '+p.duplicates:'')+
+ (s.dest==='separate'?' · названия плейлистов сохраняются':'');
 }
 function setRunning(value){s.running=value;$('#preview').disabled=value;$('#transfer-start').disabled=value;$('#transfer-stop').hidden=!value}
 function progress(n,total,title){$('#progress-box').hidden=false;$('#progress-title').textContent=title;$('#progress-value').textContent=n+' / '+total;$('#progress-fill').style.width=Math.round(100*n/Math.max(total,1))+'%'}
@@ -115,54 +127,41 @@ async function connectYA(){
 }
 function item(artist,title){return {artist:clean(artist),title:clean(title)}}
 function group(name,id,tracks,source){return {name:clean(name)||'Без названия',id,source,selected:true,tracks:tracks.filter(t=>t.artist&&t.title)}}
-async function pagedVK(method,params){
- if(!window.MusicBridgeVK)throw Error('Модуль прямых запросов ВК не загрузился. Обнови страницу.');
- const out=[];let total=0;
- for(let offset=0,n=0;n<90&&!s.stop;n++){
-  const count=method==='audio.get'?200:100;
-  const data=await window.MusicBridgeVK.request(method,{...params,count,offset},s.vkMusicToken||s.vkToken);
-  const res=data.response||{},batch=res.items||[];out.push(...batch);total=Number(res.count)||out.length;
-  $('#library-hint').textContent='ВК: '+out.length+' из '+total;
-  if(batch.length<count||out.length>=total)break;
-  offset+=batch.length;await sleep(250);
- }
- return out;
-}
 async function loadVK(){
  if(!s.vkMusicToken&&!s.vkToken){toast('Сначала подключи VK Music или войди через VK ID');return}
+ if(!window.MusicBridgeLibrary||!window.MusicBridgeVK){toast('Модуль загрузки ВК не найден. Обнови страницу.');return}
  s.stop=false;$('#vk-load').disabled=true;
+ $('#library-hint').textContent='Получаю '+window.MusicBridgeLibrary.collectionLabel(s.source)+'…';
  try{
-  const found=[];
-  if(s.source==='liked'||s.source==='all'){const a=await pagedVK('audio.get',{});found.push(group('Мои аудиозаписи','vk-liked',a.map(t=>item(t.artist,t.title)),'vk'))}
-  if(s.source==='playlists'||s.source==='all'){
-    const lists=await pagedVK('audio.getPlaylists',{});
-    for(const l of lists){
-      const tracks=await pagedVK('audio.get',{owner_id:l.owner_id,album_id:l.id});
-      found.push(group(l.title||'Плейлист', 'vk-'+l.owner_id+'-'+l.id,tracks.map(t=>item(t.artist,t.title)),'vk'))
-    }
-  }
-  if(!found.some(x=>x.tracks.length))throw Error('ВК не вернул аудиозаписи (возможен запрет Audio API)');
-  for(const g of found.filter(x=>x.tracks.length)){
-   const index=s.lists.findIndex(x=>x.id===g.id);
-   if(index>=0)s.lists[index]=g;else s.lists.push(g);
-  }
-  persist();updateLists();$('#vk-blocked').hidden=true;$('#library-hint').textContent='Загружено из ВК';toast('Музыка ВК загружена');
+  const request=(method,params)=>window.MusicBridgeVK.request(method,params,s.vkMusicToken||s.vkToken);
+  const update=({method,loaded,total,index,playlists,name})=>{
+    $('#library-hint').textContent=method==='playlist-complete'
+      ?'Плейлисты: '+index+'/'+playlists+' · '+name+' ('+loaded+' треков)'
+      :'VK '+method+': '+loaded+' из '+total;
+  };
+  // Stage everything first; do not overwrite the user's previous lists after a partial download.
+  const found=await window.MusicBridgeLibrary.load(s.source,request,update,()=>s.stop);
+  const replaceGroup=g=>{
+    if(g.source!=='vk')return false;
+    return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind==='playlist'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
+  };
+  const previous=new Map(s.lists.map(g=>[String(g.id),g]));
+  for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
+  s.lists=[...s.lists.filter(g=>!replaceGroup(g)),...found];
+  persist();updateLists();
+  $('#vk-blocked').hidden=true;
+  const count=found.reduce((n,g)=>n+g.tracks.length,0),playlists=found.filter(g=>g.kind==='playlist').length;
+  $('#library-hint').textContent='Загружено: '+count+' треков в '+found.length+' списках, плейлистов: '+playlists+'. Выбери нужные списки ниже.';
+  toast('Из ВК загружено '+count+' треков. Плейлистов: '+playlists);
  }catch(e){
-   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),
-     ip=/another ip address/i.test(message),
-     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
-   $('#library-hint').textContent='Ответ VK API: '+message;
-   $('#vk-blocked').hidden=false;
-   $('#vk-reconnect').hidden=unknown;
-   $('#vk-export-guide').hidden=!unknown;
-   $('#vk-blocked-title').textContent=unknown?'VK API не предоставляет музыкальный метод':ip?'VK ID-токен отклонён музыкальным API':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
-   $('#vk-blocked-message').textContent=unknown
-     ?(s.vkMusicToken?'ВК ответил «Unknown method passed» даже с выбранным токеном VK Music. Этот способ на данном аккаунте пока не дал доступа к audio.get.':'VK ID вернул ошибку 3. Попробуй отдельное подключение VK Music в первом блоке страницы — у него другой OAuth-клиент и запрашивается право audio.')
-     :ip?'ВК вернул ошибку IP даже при прямом запросе с устройства. Это может быть ограничением типа токена VK ID. Повторный вход не гарантирует доступ к audio.get.'
-     :permission?'ВК не разрешил вызов музыкального метода. Вход через VK ID не предоставляет автоматически право читать аудиозаписи.':'Ошибка VK API: '+message;
-   toast(unknown?'VK Audio API недоступен для этого приложения. Открой инструкцию по выгрузке.':'ВК не предоставил доступ. Причина указана ниже.');
- }
- finally{$('#vk-load').disabled=false}
+  const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
+    permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
+  $('#library-hint').textContent='Загрузка ВК не завершена: '+message+'. Старые списки не изменены.';
+  $('#vk-blocked').hidden=false;$('#vk-reconnect').hidden=unknown;$('#vk-export-guide').hidden=!unknown;
+  $('#vk-blocked-title').textContent=unknown?'Метод VK Audio недоступен':ip?'ВК отклонил токен по IP':permission?'Нет доступа к музыкальному API ВК':'Не удалось полностью загрузить выбранные списки';
+  $('#vk-blocked-message').textContent=unknown?'Этот токен не предоставил доступ к выбранному методу. Подключение VK Music проверяется отдельно.':message;
+  toast('ВК: '+message);
+ }finally{$('#vk-load').disabled=false}
 }
 function parseCSVrow(text,delimiter){
  const parts=[];let v='',q=false;
@@ -204,7 +203,7 @@ async function importFiles(files){
   persist();updateLists();toast('Импортировано '+total+' песен. Проверь счётчик и первые треки.');
  }catch(e){toast('Импорт: '+error(e))}
 }
-const selected=()=>s.lists.filter(x=>x.selected!==false).flatMap(g=>g.tracks.map(t=>({...t,listName:g.name})));
+const selected=()=>window.MusicBridgeLibrary.plan(s.lists,s.dest);
 function matchFound(song,data){
  const a=data?.tracks?.results||[];
  if(!Array.isArray(a))return {status:'missing'};
@@ -218,8 +217,8 @@ async function findTrack(song){
  const result=matchFound(song,await api('/yandex/search',{query:song.artist+' '+song.title},s.yaToken));
  s.cache['match:'+key]=result;persist();return result;
 }
-async function playlist(name){
- const key=s.yaUid+'|'+norm(name);
+async function playlist(name,sourceId='one'){
+ const key=s.yaUid+'|'+sourceId+'|'+norm(name);
  if(s.map[key])return s.map[key];
  const created=await api('/yandex/playlist/create',{title:name},s.yaToken);
  s.map[key]=created.kind;persist();return created.kind;
@@ -234,8 +233,13 @@ function showReport(){
 }
 async function transfer(preview){
  if(s.running)return;if(!s.yaToken){toast('Сначала подключи Яндекс Музыку');return}
- const tracks=selected();if(!tracks.length){toast('Сначала выбери музыку');return}
- if(!preview&&!confirm('Перенести '+tracks.length+' композиций в Яндекс Музыку?'))return;
+ const selection=selected(),tracks=selection.entries;
+ if(!tracks.length){toast('Сначала выбери музыку');return}
+ const total=tracks.length;
+ const confirmation='Перенести '+total+' треков в Яндекс Музыку'+
+  (s.dest==='likes'?' («Мне нравится»)':s.dest==='separate'?' (отдельные плейлисты)':' (один плейлист)')+
+  '?'+(selection.duplicates?' Повторов исключено: '+selection.duplicates+'.':'');
+ if(!preview&&!confirm(confirmation))return;
  const list=preview?tracks.slice(0,20):tracks;s.report=[];s.stop=false;setRunning(true);
  try{
   let i=0;
@@ -247,12 +251,13 @@ async function transfer(preview){
     if(m.status!=='matched'){status=m.status;details='Нет однозначного совпадения'}
     else if(preview){status='matched';details='ID '+m.id+', без изменений'}
     else{
-     const name=s.dest==='likes'?'likes':s.dest==='one'?(clean($('#playlist-title').value)||'Музыка из ВК'):t.listName;
-     const key='done:'+s.yaUid+'|'+norm(name)+'|'+m.id;
+     const name=s.dest==='likes'?'likes':s.dest==='one'?(clean($('#playlist-title').value)||'Музыка из ВК'):t.targetTitle;
+     const sourceKey=s.dest==='likes'?'likes':s.dest==='one'?'one':t.sourceId;
+     const key='done:'+s.yaUid+'|'+sourceKey+'|'+norm(name)+'|'+m.id;
      if(s.cache[key]){status='skipped';details='Уже обработано'}
      else{
       if(s.dest==='likes')await api('/yandex/likes/add',{ids:[m.id]},s.yaToken);
-      else{if(!m.albumId)throw Error('Нет album ID для плейлиста');await api('/yandex/playlist/add',{kind:await playlist(name),id:m.id,albumId:m.albumId},s.yaToken)}
+      else{if(!m.albumId)throw Error('Нет album ID для плейлиста');await api('/yandex/playlist/add',{kind:await playlist(name,sourceKey),id:m.id,albumId:m.albumId},s.yaToken)}
       s.cache[key]=true;persist();status='added';details='ID '+m.id;
      }
     }
@@ -317,7 +322,7 @@ $('#vk-import-alt').onclick=()=>{$('#paste-details').open=true;$('#paste-details
 $('#ya-disconnect').onclick=()=>{s.yaToken='';s.yaUid='';s.yaName='';for(const p of ['token','uid','name'])sessionStorage.removeItem(PREFIX+'-ya-'+p);updateAuth()};
 $('#auth-cancel').onclick=()=>{s.authCancel=true;$('#authbox').hidden=true};
 $$('[data-source]').forEach(el=>el.onclick=()=>{s.source=el.dataset.source;$$('[data-source]').forEach(x=>x.classList.toggle('selected',x===el))});
-$$('input[name=dest]').forEach(el=>el.onchange=()=>{s.dest=el.value;$('#title-wrap').hidden=s.dest!=='one'});
+$('input[name=dest]').forEach(el=>el.onchange=()=>{s.dest=el.value;$('#title-wrap').hidden=s.dest!=='one';updateTransferSummary()});
 $('#file-input').onchange=async e=>{await importFiles(Array.from(e.target.files));e.target.value=''};
 $('#paste-submit').onclick=()=>{
  const raw=$('#paste-music').value.trim();if(!raw){toast('Сначала вставь список песен');return}
