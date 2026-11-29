@@ -111,7 +111,7 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
  if(source==='playlists'||source==='all'){
   const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
   if(lists.vkMissingCount>0){
-   out.vkWarnings=['ВК сообщил о '+lists.vkExpectedCount+' плейлистах, но API отдал '+lists.length+'. '+lists.vkMissingCount+' плейлист(ов) недоступны через этот запрос. Найденные плейлисты можно загрузить, но это не полная коллекция.'];
+   out.vkWarnings=['ВК сообщил о '+lists.vkExpectedCount+' плейлистах, но API отдал '+lists.length+'. Не удалось получить '+lists.vkMissingCount+' плейлист(ов). Найденные доступны для переноса, но коллекция неполная.'];
   }
   const ids=new Set();
   for(const [index,p] of lists.entries()){
@@ -123,6 +123,10 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    const songs=await pages('audio.get',{owner_id:owner,album_id:id},request,progress,stop);
    out.push(group(p.title||'Плейлист '+(index+1),key,songs,'playlist'));
    progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Плейлист',loaded:songs.length});
+  }
+  if(out.vkWarnings?.length){
+   const first=out.find(x=>x.kind==='playlist');
+   if(first)first.vkCollectionWarning=out.vkWarnings[0]; // persists without secrets
   }
  }
  return out;
