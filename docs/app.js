@@ -165,10 +165,10 @@ function parseCSVrow(text,delimiter){
 }
 function parseInput(text,name){
  if(name.toLowerCase().endsWith('.json')){
-  const data=JSON.parse(text);
-  if(Array.isArray(data?.playlists))return data.playlists.map((p,i)=>group(p.name||p.title||'Плейлист', 'file-'+Date.now()+'-'+i,(p.tracks||[]).map(t=>item(t.artist||t.performer,t.title||t.name)),'file'));
-  if(Array.isArray(data))return [group(name,'file-'+Date.now(),data.map(t=>item(t.artist||t.performer,t.title||t.name)),'file')];
-  throw Error('JSON: нужен массив треков или {playlists: [...]}');
+  if(!window.MusicBridgeVKExport)throw Error('Не загрузился обработчик экспорта ВК. Обнови страницу.');
+  const parsed=window.MusicBridgeVKExport.parse(text);
+  const prefix=parsed.kind==='vktify'?'vktify-v1-'+parsed.expectedCount:'file-'+Date.now();
+  return parsed.lists.map((p,i)=>group(p.name,prefix+'-'+i,p.tracks.map(t=>item(t.artist||t.performer,t.title||t.name)),'file'));
  }
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  if(name.toLowerCase().endsWith('.csv')){
@@ -184,8 +184,18 @@ function parseInput(text,name){
 }
 async function importFiles(files){
  try{
-  for(const file of files){if(file.size>8*1024*1024)throw Error('Файл больше 8 МБ: '+file.name);for(const g of parseInput(await file.text(),file.name))if(g.tracks.length)s.lists.push(g)}
-  persist();updateLists();toast('Список импортирован');
+  let total=0;
+  for(const file of files){
+   if(file.size>8*1024*1024)throw Error('Файл больше 8 МБ: '+file.name);
+   const groups=parseInput(await file.text(),file.name).filter(g=>g.tracks.length);
+   if(!groups.length)throw Error('Нет распознанных аудиозаписей в '+file.name);
+   for(const g of groups){
+    const existing=s.lists.findIndex(old=>old.id===g.id);
+    if(existing>=0)s.lists[existing]=g;else s.lists.push(g);
+    total+=g.tracks.length;
+   }
+  }
+  persist();updateLists();toast('Импортировано '+total+' песен. Проверь счётчик и первые треки.');
  }catch(e){toast('Импорт: '+error(e))}
 }
 const selected=()=>s.lists.filter(x=>x.selected!==false).flatMap(g=>g.tracks.map(t=>({...t,listName:g.name})));
