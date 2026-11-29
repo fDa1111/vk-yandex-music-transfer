@@ -9,6 +9,8 @@ function allowed(req,env){
 }
 const form=obj=>{const p=new URLSearchParams();for(const [key,val] of Object.entries(obj)){for(const v of(Array.isArray(val)?val:[val]))p.append(key,String(v??''))}return p.toString()};
 async function unpack(response){
+ // Cloudflare Workers has no redirect:'error'. Reject redirects explicitly, without forwarding tokens.
+ if(response.status>=300&&response.status<400)throw Error('Внешний API вернул перенаправление (HTTP '+response.status+'); запрос остановлен');
  const txt=await response.text();let payload;
  try{payload=JSON.parse(txt)}catch{throw Error('Неожиданный ответ API, HTTP '+response.status)}
  if(!response.ok){
@@ -26,7 +28,7 @@ function token(req){
 async function ym(req,endpoint,method='GET',data=null){
  const headers={'Authorization':'OAuth '+token(req),'Accept':'application/json','User-Agent':'MusicBridge/1.0'};
  if(data!==null)headers['Content-Type']='application/x-www-form-urlencoded';
- return unpack(await fetch(API+endpoint,{method,headers,body:data!==null?form(data):undefined,redirect:'error'}));
+ return unpack(await fetch(API+endpoint,{method,headers,body:data!==null?form(data):undefined,redirect:'manual'}));
 }
 async function accountUid(req){
  const account=await ym(req,'/account/status'),id=account?.account?.uid;
@@ -41,13 +43,13 @@ async function dispatch(req,env,path,body){
  if(path==='/health')return {ok:true,yandexConfigured:!!(env.YA_CLIENT_ID&&env.YA_CLIENT_SECRET),vkAudioPermissionsGuaranteed:false};
  if(path==='/yandex/device/start'){
   if(!env.YA_CLIENT_ID||!env.YA_CLIENT_SECRET)throw Error('Worker: OAuth Яндекса не настроен');
-  const d=await unpack(await fetch(OAUTH+'/device/code',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form({client_id:env.YA_CLIENT_ID,device_id:crypto.randomUUID().replace(/-/g,'').slice(0,16),device_name:'MusicBridge'}),redirect:'error'}));
+  const d=await unpack(await fetch(OAUTH+'/device/code',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form({client_id:env.YA_CLIENT_ID,device_id:crypto.randomUUID().replace(/-/g,'').slice(0,16),device_name:'MusicBridge'}),redirect:'manual'}));
   return {device_code:d.device_code,user_code:d.user_code,verification_url:d.verification_url,interval:d.interval,expires_in:d.expires_in};
  }
  if(path==='/yandex/device/poll'){
   if(!env.YA_CLIENT_ID||!env.YA_CLIENT_SECRET)throw Error('Worker: OAuth Яндекса не настроен');
   if(typeof body.device_code!=='string'||!body.device_code||body.device_code.length>400)throw Error('Некорректный device_code');
-  const d=await unpack(await fetch(OAUTH+'/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form({grant_type:'device_code',code:body.device_code,client_id:env.YA_CLIENT_ID,client_secret:env.YA_CLIENT_SECRET}),redirect:'error'}));
+  const d=await unpack(await fetch(OAUTH+'/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form({grant_type:'device_code',code:body.device_code,client_id:env.YA_CLIENT_ID,client_secret:env.YA_CLIENT_SECRET}),redirect:'manual'}));
   return d.pending?d:{access_token:d.access_token,token_type:d.token_type,expires_in:d.expires_in};
  }
  if(path==='/vk/method'){
@@ -56,7 +58,7 @@ async function dispatch(req,env,path,body){
   const query={access_token:token(req),v:'5.199',offset:bound(p.offset,0,200000,0),count:bound(p.count,1,200,100)};
   if(p.owner_id!==undefined&&/^-?\d+$/.test(String(p.owner_id)))query.owner_id=p.owner_id;
   if(p.album_id!==undefined&&/^\d+$/.test(String(p.album_id)))query.album_id=p.album_id;
-  const d=await unpack(await fetch(VK+body.method,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form(query),redirect:'error'}));
+  const d=await unpack(await fetch(VK+body.method,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form(query),redirect:'manual'}));
   if(d.error)throw Error('VK API: '+(d.error.error_msg||d.error.error_code||'Доступ запрещён'));
   return {response:d.response};
  }
