@@ -1,0 +1,6 @@
+name = "music-bridge-api"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+SITE_ORIGIN = "https://fda1111.github.io"
