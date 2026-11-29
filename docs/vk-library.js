@@ -168,6 +168,46 @@ async function recoverPlaylistSlots(lists,expected,ownerId,request,progress,stop
  }
  return report;
 }
+// Offline second pass: audio missing title/artist may still have VK IDs,
+// and the same audio in a different collection can supply its metadata.
+function audioIdentity(t){
+ const payload=t?.audio&&typeof t.audio==='object'?t.audio:t;
+ const owner=String(payload?.owner_id??''),id=String(payload?.id??'');
+ return /^-?\d{1,15}$/.test(owner)&&/^\d{1,15}$/.test(id)?owner+'_'+id:'';
+}
+function recoverFromCollections(rawGroups){
+ const known=new Map();
+ for(const entry of rawGroups){
+  for(const item of entry.items){
+   const key=audioIdentity(item),meta=track(item);
+   if(key&&meta&&!known.has(key))known.set(key,meta);
+  }
+ }
+ let restored=0;
+ for(const entry of rawGroups){
+  let improved=0;
+  for(let i=0;i<entry.items.length;i++){
+   if(track(entry.items[i]))continue;
+   const key=audioIdentity(entry.items[i]),meta=known.get(key);
+   if(!meta)continue;
+   const original=entry.items[i];
+   entry.items[i]=original?.audio&&typeof original.audio==='object'
+    ?{...original,audio:{...original.audio,...meta}}
+    :{...original,...meta};
+   improved++;
+  }
+  if(improved){
+   const fresh=group(entry.list.name,entry.list.id,entry.items,entry.list.kind);
+   entry.list.tracks=fresh.tracks;
+   entry.list.totalCount=fresh.totalCount;
+   entry.list.unavailableCount=fresh.unavailableCount;
+   entry.list.missingTracks=fresh.missingTracks;
+   entry.list.recoveredFromCollection=improved;
+   restored+=improved;
+  }
+ }
+ return restored;
+}
 function playlistCategory(playlist,match,filterSets){
  const declared=String(playlist?.type||'').toLocaleLowerCase('en');
  if(playlist?.is_album===true||declared==='album'||declared==='music_album')return 'album';
@@ -192,11 +232,12 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
   if(!/^[1-9]\d{0,14}$/.test(resolvedOwner))
    throw Error('VK users.get не вернул ID аккаунта. Обнови страницу приложения и повтори подключение VK Music.');
  }
- const out=[];
+ const out=[],rawGroups=[];
  if(source==='liked'||source==='all'){
   const results=await pages('audio.get',{},request,progress,stop);
   await repairMissingTracks(results,request,stop);
-  out.push(group('Мои аудиозаписи ВК','vk-liked',results,'liked'));
+  const liked=group('Мои аудиозаписи ВК','vk-liked',results,'liked');
+  out.push(liked);rawGroups.push({list:liked,items:results});
  }
  if(source==='playlists'||source==='all'){
   const lists=await pages('audio.getPlaylists',{owner_id:resolvedOwner},request,progress,stop);
@@ -258,7 +299,7 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    const declared=String(p.type||'').toLowerCase();
    entry.categoryConfidence=category==='collection'?'unknown':
     (p.is_album===true||['album','music_album','playlist','user_playlist'].includes(declared))?'declared':'filtered';
-   out.push(entry);
+   out.push(entry);rawGroups.push({list:entry,items:songs});
    progress?.({method:'playlist-complete',index:index+1,playlists:lists.length,name:p.title||'Подборка',loaded:songs.length});
   }
   const first=out.find(x=>x.kind!=='liked');
@@ -283,6 +324,8 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    apiCount:expected,received:lists.length,filtersEffective:effective
   };
  }
+ // Raw audio IDs stay in memory only; returned lists retain their playlist IDs for stable updates.
+ out.vkRestoredFromOtherLists=recoverFromCollections(rawGroups);
  return out;
 }
 // Recovery path for a specific playlist or album missed by bulk listing.

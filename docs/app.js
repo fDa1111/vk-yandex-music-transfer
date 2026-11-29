@@ -58,6 +58,7 @@ function updateLists(){
   :'Загрузи альбомы и плейлисты из ВК, чтобы увидеть результаты запросов к API.';
  $('#playlist-count').textContent=String(s.lists.length);
  $('#track-count').textContent=s.lists.filter(x=>x.selected!==false).reduce((n,x)=>n+x.tracks.length,0).toLocaleString('ru');
+ $('#unique-count').textContent=window.MusicBridgeLibrary.plan(s.lists,'likes').uniqueCount.toLocaleString('ru');
  const actions=$('#list-actions');
  if(actions)actions.hidden=!s.lists.length;
  if(!s.lists.length){const e=document.createElement('p');e.className='empty';e.textContent='Список пуст. Загрузить можно аудиозаписи ВК, альбомы и плейлисты.';root.append(e);updateTransferSummary();return}
@@ -85,7 +86,24 @@ function updateLists(){
    count.textContent=missing
     ?item.tracks.length+' доступных из '+(item.totalCount||item.tracks.length+missing)+' · '+missing+' без метаданных · '+type
     :item.tracks.length+' композиций · '+type;
-   desc.append(strong,count);label.append(check,desc);div.append(label);root.append(div);
+   desc.append(strong,count);label.append(check,desc);div.append(label);
+   if(item.source==='vk'&&item.kind!=='liked'&&item.id!=='vk-liked'){
+    const typeDetails=document.createElement('details');typeDetails.className='vk-kind-edit';
+    const summary=document.createElement('summary');
+    summary.textContent=item.categoryConfidence==='manual'?'Категория уточнена':'Изменить тип';
+    const typeSelect=document.createElement('select');
+    typeSelect.setAttribute('aria-label','Категория подборки «'+item.name+'»');
+    for(const [value,name] of [['playlist','Плейлист'],['album','Альбом'],['collection','Не определён']]){
+     const option=document.createElement('option');option.value=value;option.textContent=name;typeSelect.append(option);
+    }
+    typeSelect.value=item.kind;
+    typeSelect.addEventListener('change',()=>{
+     item.kind=typeSelect.value;item.manualKind=typeSelect.value;
+     item.categoryConfidence='manual';persist();updateLists();
+    });
+    typeDetails.append(summary,typeSelect);div.append(typeDetails);
+   }
+   root.append(div);
  }
  }
  updateTransferSummary();
@@ -200,7 +218,15 @@ async function loadVK(){
     return s.source==='all'||(s.source==='liked'?(g.kind==='liked'||g.id==='vk-liked'):(g.kind!=='liked'||(String(g.id).startsWith('vk-')&&g.id!=='vk-liked')));
   };
   const previous=new Map(s.lists.map(g=>[String(g.id),g]));
-  for(const g of found){const old=previous.get(String(g.id));if(old)g.selected=old.selected!==false}
+  for(const g of found){
+   const old=previous.get(String(g.id));
+   if(old){
+    g.selected=old.selected!==false;
+    if(['playlist','album','collection'].includes(old.manualKind)&&g.kind!=='liked'){
+     g.kind=old.manualKind;g.manualKind=old.manualKind;g.categoryConfidence='manual';
+    }
+   }
+  }
   const fetchedIds=new Set(found.map(g=>String(g.id)));
   // A partial VK playlist response must not erase playlists previously
   // downloaded successfully but absent from the current API response.
@@ -217,13 +243,17 @@ async function loadVK(){
   $('#vk-audit-result').textContent='';
   persist();updateLists();
   $('#vk-blocked').hidden=true;
-  const count=found.reduce((n,g)=>n+g.tracks.length,0),categories=found.vkCategories||null;
-  const playlists=categories?.playlists??found.filter(g=>g.kind==='playlist').length;
-  const albums=categories?.albums??found.filter(g=>g.kind==='album').length;
-  const uncertain=categories?.unidentified??found.filter(g=>g.kind==='collection').length;
+  const count=found.reduce((n,g)=>n+g.tracks.length,0);
+  const playlists=found.filter(g=>g.kind==='playlist').length;
+  const albums=found.filter(g=>g.kind==='album').length;
+  const uncertain=found.filter(g=>g.kind==='collection').length;
   const missing=found.reduce((n,g)=>n+(Number(g.unavailableCount)||0),0);
+  const restored=Number(found.vkRestoredFromOtherLists)||0;
   const isIncomplete=partial||missing>0;
-  $('#library-hint').textContent='Загружено: '+count+' доступных треков в '+found.length+' списках. Альбомов: '+albums+', плейлистов: '+playlists+', без подтверждённого типа: '+uncertain+'. '+(missing?'Без метаданных: '+missing+'. ':'')+(isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
+  $('#library-hint').textContent='Загружено: '+count+' доступных записей в '+found.length+' списках. Альбомов: '+albums+', плейлистов: '+playlists+', без подтверждённого типа: '+uncertain+'. '+
+   (restored?'Восстановлено по совпадению с другими списками: '+restored+'. ':'')+
+   (missing?'Без метаданных: '+missing+'. ':'')+
+   (isIncomplete?'Подробности в предупреждении ниже.':'Выбери нужные списки ниже.');
   toast(isIncomplete?'Полученные песни сохранены; смотри предупреждения о неполных данных.':'Из ВК загружено '+count+' треков. Подборок: '+(found.length-(s.source==='all'?1:0)));
  }catch(e){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
@@ -405,13 +435,21 @@ $('#vk-audit-run').onclick=()=>{
   result.textContent='Введи названия хотя бы одного плейлиста или альбома для сравнения.';
   return;
  }
- result.textContent='Сравнено: '+comparison.requested+' названий. Совпали: '+c.matched+
+ const enteredAlbumCount=comparison.entries.filter(x=>x.kind==='album').length;
+ const enteredPlaylistCount=comparison.entries.filter(x=>x.kind==='playlist').length;
+ const apiGroups=s.lists.filter(x=>x.source==='vk'&&x.kind!=='liked');
+ const apiAlbumCount=apiGroups.filter(x=>x.kind==='album').length;
+ const apiPlaylistCount=apiGroups.filter(x=>x.kind==='playlist').length;
+ result.textContent='Введено: '+enteredPlaylistCount+' плейлистов и '+enteredAlbumCount+
+  ' альбомов. Загружено из API: '+apiPlaylistCount+' плейлистов и '+apiAlbumCount+
+  ' альбомов.\nСравнено: '+comparison.requested+' названий. Совпали: '+c.matched+
   '. Найдены, но тип неизвестен: '+c.unknownType+
   '. Тип отличается: '+c.differentType+'. Не найдены: '+c.notFound+'.'+
   (missing.length?'\nНе найдены: '+missing.map(x=>'«'+x.name+'»').join(', ')+'.':'')+
   (uncertain.length?'\nТип не определён: '+uncertain.map(x=>'«'+x.name+'»').join(', ')+'.':'')+
   (mismatch.length?'\nВ другой категории: '+mismatch.map(x=>'«'+x.name+'»').join(', ')+'.':'')+
-  (comparison.unlisted.length?'\nВ API есть дополнительные подборки: '+comparison.unlisted.map(x=>'«'+x.name+'»').join(', ')+'.':'');
+  (comparison.unlisted.length?'\nВ API есть подборки, которых нет среди введённых названий: '+
+   comparison.unlisted.map(x=>'«'+x.name+'» ('+(x.kind==='album'?'альбом':x.kind==='playlist'?'плейлист':'тип не определён')+')').join(', ')+'.':'');
 };
 $('#vk-audit-save').onclick=()=>{
  if(!window.MusicBridgeAudit){toast('Модуль сверки не найден. Обнови страницу.');return}
