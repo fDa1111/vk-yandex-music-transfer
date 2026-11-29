@@ -145,8 +145,17 @@ async function loadVK(){
    const index=s.lists.findIndex(x=>x.id===g.id);
    if(index>=0)s.lists[index]=g;else s.lists.push(g);
   }
-  persist();updateLists();toast('Музыка ВК загружена');
- }catch(e){$('#library-hint').textContent='Ответ VK Audio API: '+error(e);toast('ВК: '+error(e))}
+  persist();updateLists();$('#vk-blocked').hidden=true;$('#library-hint').textContent='Загружено из ВК';toast('Музыка ВК загружена');
+ }catch(e){
+   const message=error(e),ip=/another ip address|subcode\\s*1130/i.test(message),permission=/VK API (?:15|27|28|1051)|permission|access denied/i.test(message);
+   $('#library-hint').textContent='Ответ VK API: '+message;
+   $('#vk-blocked').hidden=false;
+   $('#vk-blocked-title').textContent=ip?'ВК отклонил токен: другой IP-адрес':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
+   $('#vk-blocked-message').textContent=ip
+     ?'Ошибка повторилась при прямом запросе с устройства. Токен VK ID привязан к другому IP. Если используешь VPN или iCloud Private Relay, можно один раз отключить их и заново войти через стабильную сеть. Это не гарантирует права на audio.get.'
+     :permission?'ВК не разрешил вызов музыкального метода. Обычный VK ID вход не даёт таких прав. Можно импортировать готовый список песен, без передачи пароля.':'Ошибка VK API: '+message;
+   toast('ВК не предоставил доступ. Причина указана ниже.');
+ }
  finally{$('#vk-load').disabled=false}
 }
 function parseCSVrow(text,delimiter){
@@ -244,12 +253,21 @@ function exportReport(){
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=href;a.download='music-bridge-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
 }
 $('#vk-connect').onclick=connectVK;$('#ya-connect').onclick=connectYA;$('#vk-load').onclick=loadVK;
-$('#vk-disconnect').onclick=()=>{s.vkToken='';s.vkName='';sessionStorage.removeItem(PREFIX+'-vk-token');sessionStorage.removeItem(PREFIX+'-vk-name');updateAuth()};
+function clearVKAuth(){s.vkToken='';s.vkName='';sessionStorage.removeItem(PREFIX+'-vk-token');sessionStorage.removeItem(PREFIX+'-vk-name');updateAuth()}
+$('#vk-disconnect').onclick=clearVKAuth;
+$('#vk-reconnect').onclick=()=>{clearVKAuth();$('#vk-blocked').hidden=true;connectVK()};
+$('#vk-import-alt').onclick=()=>{$('#paste-details').open=true;$('#paste-details').scrollIntoView({behavior:'smooth',block:'center'});$('#paste-music').focus()};
 $('#ya-disconnect').onclick=()=>{s.yaToken='';s.yaUid='';s.yaName='';for(const p of ['token','uid','name'])sessionStorage.removeItem(PREFIX+'-ya-'+p);updateAuth()};
 $('#auth-cancel').onclick=()=>{s.authCancel=true;$('#authbox').hidden=true};
 $$('[data-source]').forEach(el=>el.onclick=()=>{s.source=el.dataset.source;$$('[data-source]').forEach(x=>x.classList.toggle('selected',x===el))});
 $$('input[name=dest]').forEach(el=>el.onchange=()=>{s.dest=el.value;$('#title-wrap').hidden=s.dest!=='one'});
 $('#file-input').onchange=async e=>{await importFiles(Array.from(e.target.files));e.target.value=''};
+$('#paste-submit').onclick=()=>{
+ const raw=$('#paste-music').value.trim();if(!raw){toast('Сначала вставь список песен');return}
+ const all=parseInput(raw,'Скопированные песни.txt').filter(g=>g.tracks.length);
+ if(!all.length){toast('Не удалось разобрать список. Формат: Исполнитель — Название, по одному треку на строку');return}
+ s.lists.push(...all);persist();updateLists();$('#paste-music').value='';toast('Добавлено '+all.reduce((n,g)=>n+g.tracks.length,0)+' песен из текста');
+};
 $('#clear-library').onclick=()=>{if(confirm('Очистить список импортированной музыки?')){s.lists=[];persist();updateLists()}};
 $('#preview').onclick=()=>transfer(true);$('#transfer-start').onclick=()=>transfer(false);$('#transfer-stop').onclick=()=>s.stop=true;$('#report-download').onclick=exportReport;
 $('#app-id').value=s.config.vkAppId;$('#backend-url').value=s.config.apiUrl;
