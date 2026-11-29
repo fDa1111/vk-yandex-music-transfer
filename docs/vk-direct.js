@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const API = 'https://api.vk.com/method/';
-  const METHODS = new Set(['audio.get', 'audio.getPlaylists', 'users.get']);
+  const METHODS = new Set(['audio.get', 'audio.getPlaylists', 'audio.getById', 'users.get']);
   const VERSION = '5.199';
   let serial = 0;
 
@@ -17,6 +17,10 @@
     }
     const count = Math.min(Math.max(Number(params?.count) || 100, 1), 200);
     const offset = Math.min(Math.max(Number(params?.offset) || 0, 0), 200000);
+    const audioIds = typeof params?.audios === 'string' ? params.audios : '';
+    if (method === 'audio.getById' && (!/^-?\d+_\d+(?:,-?\d+_\d+){0,19}$/.test(audioIds) || audioIds.length>750)) {
+      return Promise.reject(new Error('Неправильный список ID для audio.getById'));
+    }
     if (method === 'audio.getPlaylists' && !/^[1-9]\d{0,14}$/.test(String(params?.owner_id ?? ''))) {
       return Promise.reject(new Error('Для загрузки плейлистов ВК требуется user_id владельца'));
     }
@@ -25,9 +29,13 @@
     const url = new URL(API + method);
     url.searchParams.set('access_token', accessToken);
     url.searchParams.set('v', VERSION);
-    if (method !== 'users.get') {
+    if (!['users.get','audio.getById'].includes(method)) {
       url.searchParams.set('count', String(count));
       url.searchParams.set('offset', String(offset));
+    }
+    if (method === 'audio.getById') url.searchParams.set('audios', audioIds);
+    if (method === 'audio.getPlaylists' && ['owned','followed','albums'].includes(String(params?.filters))) {
+      url.searchParams.set('filters', String(params.filters));
     }
     for (const field of ['owner_id', 'album_id']) {
       const value = params?.[field];
