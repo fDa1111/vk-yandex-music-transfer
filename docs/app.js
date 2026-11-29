@@ -25,6 +25,7 @@ function updateAuth(){
  $('#vk-status').textContent=s.vkToken?'Подключён'+(s.vkName?' · '+s.vkName:''):'Не подключён';
  $('#ya-status').textContent=s.yaToken?'Подключена'+(s.yaName?' · '+s.yaName:''):'Не подключена';
  for(const p of ['vk','ya']){$('#'+p+'-connect').hidden=!!s[p+'Token'];$('#'+p+'-disconnect').hidden=!s[p+'Token']}
+ const vkSetupHint=$('#vk-setup-hint');if(vkSetupHint)vkSetupHint.hidden=Number.isSafeInteger(Number(s.config.vkAppId))&&Number(s.config.vkAppId)>0;
 }
 function updateLists(){
  const root=$('#playlist-list');root.replaceChildren();
@@ -55,7 +56,7 @@ async function api(route,body={},token=''){
 }
 async function connectVK(){
  const id=Number(s.config.vkAppId);
- if(!Number.isSafeInteger(id)||id<1){$('#settings-details').open=true;toast('Укажи VK ID App ID в настройках');return}
+ if(!Number.isSafeInteger(id)||id<1){$('#settings-details').open=true;$('#settings-details').scrollIntoView({behavior:'smooth',block:'start'});toast('Создай приложение VK ID и скопируй его App ID по инструкции ниже');return}
  const SDK=window.VKIDSDK||window.VKID;if(!SDK){toast('Не загрузился официальный VK ID SDK');return}
  const state=crypto.randomUUID().replace(/-/g,'');
  const random=new Uint8Array(32);crypto.getRandomValues(random);const verifier=Array.from(random,x=>x.toString(16).padStart(2,'0')).join('');
@@ -248,7 +249,8 @@ $('#file-input').onchange=async e=>{await importFiles(Array.from(e.target.files)
 $('#clear-library').onclick=()=>{if(confirm('Очистить список импортированной музыки?')){s.lists=[];persist();updateLists()}};
 $('#preview').onclick=()=>transfer(true);$('#transfer-start').onclick=()=>transfer(false);$('#transfer-stop').onclick=()=>s.stop=true;$('#report-download').onclick=exportReport;
 $('#app-id').value=s.config.vkAppId;$('#backend-url').value=s.config.apiUrl;
-$('#settings-save').onclick=()=>{s.config={vkAppId:$('#app-id').value.trim(),apiUrl:$('#backend-url').value.trim().replace(/\/+$/,'')};localStorage.setItem(PREFIX+'-config',JSON.stringify(s.config));toast('Настройки сохранены')};
+$('#copy-vk-redirect').onclick=async()=>{const url=location.origin+location.pathname;try{await navigator.clipboard.writeText(url);toast('Redirect URL скопирован')}catch{window.prompt('Скопируй Redirect URL:',url)}};
+$('#settings-save').onclick=()=>{s.config={vkAppId:$('#app-id').value.trim(),apiUrl:$('#backend-url').value.trim().replace(/\/+$/,'')};localStorage.setItem(PREFIX+'-config',JSON.stringify(s.config));updateAuth();toast('Настройки сохранены')};
 $('#api-check').onclick=async()=>{try{const x=await api('/health');toast('API доступен. Яндекс: '+(x.yandexConfigured?'настроен':'не настроен'))}catch(e){toast('API: '+error(e))}};
 updateAuth();updateLists();vkCallback().catch(e=>toast('VK ID: '+error(e)));
 })();
