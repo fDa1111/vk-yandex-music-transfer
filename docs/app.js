@@ -147,14 +147,19 @@ async function loadVK(){
   }
   persist();updateLists();$('#vk-blocked').hidden=true;$('#library-hint').textContent='Загружено из ВК';toast('Музыка ВК загружена');
  }catch(e){
-   const message=error(e),ip=/another ip address/i.test(message),permission=/VK API (?:15|27|28|1051)|permission|access denied/i.test(message);
+   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),
+     ip=/another ip address/i.test(message),
+     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
    $('#library-hint').textContent='Ответ VK API: '+message;
    $('#vk-blocked').hidden=false;
-   $('#vk-blocked-title').textContent=ip?'VK ID-токен отклонён музыкальным API':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
-   $('#vk-blocked-message').textContent=ip
-     ?'ВК вернул ошибку IP даже при прямом запросе с устройства. Это может быть ограничением самого типа токена VK ID. Повторный вход или отключение VPN не гарантирует исправления. Для чтения audio.get требуется отдельно доступный пользовательский токен с правом audio.'
-     :permission?'ВК не разрешил вызов музыкального метода. Обычный VK ID вход не даёт таких прав. Можно импортировать готовый список песен, без передачи пароля.':'Ошибка VK API: '+message;
-   toast('ВК не предоставил доступ. Причина указана ниже.');
+   $('#vk-reconnect').hidden=unknown;
+   $('#vk-export-guide').hidden=!unknown;
+   $('#vk-blocked-title').textContent=unknown?'VK API не предоставляет музыкальный метод':ip?'VK ID-токен отклонён музыкальным API':permission?'Нет доступа к музыкальному API ВК':'Музыку из ВК получить не удалось';
+   $('#vk-blocked-message').textContent=unknown
+     ?'ВК ответил «Unknown method passed» на запрос аудиозаписей. В этой конфигурации VK ID метод audio.get недоступен. Повторный вход, смена IP или другая версия API не предоставят недостающий доступ. Для переноса коллекции используй однократную выгрузку названий песен из своего браузера на Windows.'
+     :ip?'ВК вернул ошибку IP даже при прямом запросе с устройства. Это может быть ограничением типа токена VK ID. Повторный вход не гарантирует доступ к audio.get.'
+     :permission?'ВК не разрешил вызов музыкального метода. Вход через VK ID не предоставляет автоматически право читать аудиозаписи.':'Ошибка VK API: '+message;
+   toast(unknown?'VK Audio API недоступен для этого приложения. Открой инструкцию по выгрузке.':'ВК не предоставил доступ. Причина указана ниже.');
  }
  finally{$('#vk-load').disabled=false}
 }
