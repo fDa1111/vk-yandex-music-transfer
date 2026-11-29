@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Проверка OAuth ВК — Music Transfer</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0d1017;color:#e6ebf3}*{box-sizing:border-box}body{margin:0;padding:28px 16px 65px;line-height:1.55}main{max-width:740px;margin:auto}.tag{font-size:12px;color:#93b6e9;letter-spacing:.06em;text-transform:uppercase}h1{font-size:clamp(25px,6vw,36px);line-height:1.15}p{color:#bac8da}a{color:#89bcff}.panel{background:#171f2d;border:1px solid #344154;border-radius:20px;padding:22px;margin-top:20px}.warn{border:1px solid #735430;background:#30261c;border-radius:14px;padding:15px;color:#ffe3b4}.warn strong{color:#ffd78b}.entry{width:100%;min-height:85px;resize:vertical;background:#0a1020;border:1px solid #4c5d75;border-radius:12px;color:white;padding:12px;font:inherit;margin:14px 0}.action{background:#477fed;border:0;color:#fff;border-radius:12px;min-height:49px;font:700 15px system-ui;padding:12px 20px;cursor:pointer;width:100%}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #39465b;padding:12px 0;flex-wrap:wrap}.row span{color:#a7b7cd}.row strong{max-width:100%;overflow-wrap:anywhere}.status{margin-top:14px;padding:12px;background:#102039;border-radius:10px;color:#d9e7fb}.error{background:#3d2525;color:#ffd4ce}.foot{font-size:13px;margin-top:25px} [hidden]{display:none!important}
+</style></head><body><main><div class="tag">Music Transfer · диагностика</div>
+<h1>Проверить, какой вход ВК использует сервис</h1>
+<p>Инструмент разбирает <b>только исходную ссылку авторизации</b> — до входа в аккаунт. Покажет публичные параметры OAuth: идентификатор приложения, запрошенные права и тип входа.</p>
+<div class="warn"><strong>Не вставляй ссылку со страницы blank.html!</strong> В ней находится реальный токен доступа к ВК. Если уже открыл страницу с предупреждением «не копируйте данные из адресной строки», эта ссылка не подходит. Её нельзя отправлять кому-либо.</div>
+<div class="panel"><label for="url">Ссылка со страницы авторизации ДО подтверждения входа</label>
+<textarea id="url" class="entry" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://oauth.vk.ru/authorize?client_id=...&amp;scope=...&amp;response_type=token"></textarea>
+<button id="parse" class="action" type="button">Проверить локально</button>
+<div id="status" class="status" role="status" hidden></div>
+<div id="result" hidden>
+<div class="row"><span>Тип авторизации</span><strong id="flow"></strong></div>
+<div class="row"><span>Домен</span><strong id="domain"></strong></div>
+<div class="row"><span>Client ID</span><strong id="appid"></strong></div>
+<div class="row"><span>Запрошенные права (scope)</span><strong id="scope"></strong></div>
+<div class="row"><span>response_type</span><strong id="response"></strong></div>
+<div class="row"><span>Домен возврата</span><strong id="redirect"></strong></div>
+<button id="copy" class="action" type="button">Скопировать только безопасные параметры</button>
+</div></div>
+<p class="foot">Вся обработка происходит в браузере: URL нигде не сохраняется и не отправляется на сервер. После проверки исходная ссылка немедленно очищается из поля. Если ты случайно опубликовал действующий токен, отзови соответствующее приложение в настройках ВК.</p>
+<p><a href="./">Вернуться в Music Transfer</a></p>
+</main><script src="./oauth-inspector.js"></script><script>
+'use strict';
+const byId=id=>document.getElementById(id);
+let publicDetails=null;
+byId('parse').addEventListener('click',()=>{
+  const source=byId('url').value;
+  byId('url').value='';
+  byId('result').hidden=true; publicDetails=null;
+  try{
+    const data=window.MusicBridgeOAuthInspector.inspect(source);
+    publicDetails=data;
+    for(const [element,key] of [['flow','flow'],['domain','domain'],['appid','appId'],['scope','scope'],['response','responseType'],['redirect','redirectHost']]){
+      byId(element).textContent=data[key];
+    }
+    byId('result').hidden=false;
+    byId('status').hidden=true;
+  }catch(err){
+    const box=byId('status');
+    box.className='status error'; box.textContent=err.message;box.hidden=false;
+  }
+});
+byId('copy').addEventListener('click',()=>{
+  if(!publicDetails)return;
+  const d=publicDetails;
+  const text=['OAuth type: '+d.flow,'client_id: '+d.appId,'scope: '+d.scope,'response_type: '+d.responseType,'auth_domain: '+d.domain,'redirect_host: '+d.redirectHost].join('\n');
+  navigator.clipboard.writeText(text).then(()=>{byId('status').className='status';byId('status').textContent='Скопированы только публичные параметры, без ссылок и токенов.';byId('status').hidden=false;}).catch(()=>{byId('status').className='status error';byId('status').textContent='Не удалось скопировать автоматически';byId('status').hidden=false;});
+});
+</script></body></html>
