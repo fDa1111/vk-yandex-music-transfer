@@ -1,0 +1,8 @@
+# Git-connected Cloudflare Workers Builds runs from repository root.
+# This Worker is the API bridge, while GitHub Pages hosts the frontend from docs/.
+name = "vk-yandex-music-transfer"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+SITE_ORIGIN = "https://fda1111.github.io"
