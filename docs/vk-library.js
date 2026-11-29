@@ -324,7 +324,7 @@ async function load(source,request,progress,stop=()=>false,ownerId=null){
    apiCount:expected,received:lists.length,filtersEffective:effective
   };
  }
- // All raw VK IDs are temporary: the returned groups contain only song names.
+ // Raw audio IDs stay in memory only; returned lists retain their playlist IDs for stable updates.
  out.vkRestoredFromOtherLists=recoverFromCollections(rawGroups);
  return out;
 }
