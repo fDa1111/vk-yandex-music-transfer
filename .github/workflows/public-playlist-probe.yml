@@ -1,0 +1,26 @@
+name: Проверка публичного VK плейлиста без авторизации
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить публичную ссылку без передачи токенов или cookies
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, re
+          url='https://vk.com/music/playlist/-87910289_30_ea84c7436ea7263d30'
+          for u in [url, url.replace('vk.com','m.vk.com')]:
+              print('Probing',u.split('/music/')[0])
+              req=urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'})
+              try:
+                  with urllib.request.urlopen(req,timeout=18) as r:
+                      s=r.read(1600000).decode('utf-8','replace')
+                      title=re.search(r'<title[^>]*>(.*?)</title>',s,re.I|re.S)
+                      print('status',r.status,'final_host',urllib.request.urlparse(r.geturl()).hostname if hasattr(urllib.request,'urlparse') else r.geturl().split('/')[2])
+                      print('bytes',len(s),'title',re.sub(r'<[^>]+>','',title.group(1))[:90] if title else '-')
+                      print('counts', {k:s.count(k) for k in ['MusicTrackRow_Title','vkitAudioRow','audio_row','login','playlist']})
+              except Exception as e: print('error',str(e)[:220])
+          PY
