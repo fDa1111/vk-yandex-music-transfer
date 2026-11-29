@@ -171,7 +171,7 @@ async function loadVK(){
   const message=error(e),unknown=/VK API 3:|Unknown method passed/i.test(message),ip=/another ip address/i.test(message),
     permission=/VK API (?:7|15|27|28|1051)|permission|access denied/i.test(message);
   $('#library-hint').textContent='Загрузка ВК не завершена: '+message+'. Старые списки не изменены.';
-  $('#vk-blocked').hidden=false;$('#vk-reconnect').hidden=unknown;$('#vk-export-guide').hidden=!unknown;
+  $('#vk-blocked').hidden=false;$('#vk-reconnect').hidden=unknown||!!s.vkMusicToken;$('#vk-export-guide').hidden=!unknown;
   $('#vk-blocked-title').textContent=unknown?'Метод VK Audio недоступен':ip?'ВК отклонил токен по IP':permission?'Нет доступа к музыкальному API ВК':'Не удалось полностью загрузить выбранные списки';
   $('#vk-blocked-message').textContent=unknown?'Этот токен не предоставил доступ к выбранному методу. Подключение VK Music проверяется отдельно.':message;
   toast('ВК: '+message);
