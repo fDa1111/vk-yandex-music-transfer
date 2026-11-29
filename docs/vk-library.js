@@ -10,7 +10,10 @@ function track(t){
  return {artist,title};
 }
 function group(name,id,items,kind='playlist'){
- return {name:clean(name)||'Без названия',id,source:'vk',kind,selected:true,tracks:items.map(track).filter(Boolean)};
+ const tracks=items.map(track);
+ const invalid=tracks.findIndex(x=>!x);
+ if(invalid>=0)throw Error('VK '+(name||id)+': отсутствуют метаданные трека №'+(invalid+1)+'. Неполный список не будет сохранён.');
+ return {name:clean(name)||'Без названия',id,source:'vk',kind,selected:true,tracks};
 }
 function uniqueKey(t){return normal(t.artist)+'\u0000'+normal(t.title);}
 function plan(lists,mode){
