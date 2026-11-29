@@ -35,6 +35,8 @@ jobs:
           node docs/vk-legacy.test.mjs
           node --check docs/vk-library.js
           node docs/vk-library.test.mjs
+          node --check docs/vk-audit.js
+          node docs/vk-audit.test.mjs
           node --check docs/vk-export-import.js
           node docs/vk-export-import.test.mjs
           node --check docs/oauth-inspector.js
